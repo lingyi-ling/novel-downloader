@@ -2875,7 +2875,7 @@ async function doSearch() {
   const started = performance.now();
   let rendered = -1;
   try {
-    const job = await api("search_async", kw, $("#q-sites").value.trim(), $("#q-group").checked, filters.min_words, filters.max_words, filters.updated_after, sort.sort, sort.order);
+    const job = await api("search_async", kw, $("#q-sites").value.trim(), $("#q-group").checked, 4, filters.min_words, filters.max_words, filters.updated_after, sort.sort, sort.order);
     if (token !== searchSeq) {
       // The user cancelled (or searched again) while the bridge was starting:
       // stop the orphaned backend search instead of letting it run to timeout.

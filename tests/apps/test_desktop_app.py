@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import inspect
 import json
 import logging
 import os
@@ -5283,11 +5284,42 @@ def test_app_html_do_search_sends_and_reports_filters() -> None:
     assert "const sort = searchSortSelection();" in searcher
     assert (
         'api("search_async", kw, $("#q-sites").value.trim(), '
-        '$("#q-group").checked, filters.min_words, filters.max_words, '
+        '$("#q-group").checked, 4, filters.min_words, filters.max_words, '
         "filters.updated_after, sort.sort, sort.order)" in searcher
     )
     # A structured bridge rejection is shown as its own message.
     assert "if (job && job.error) throw new Error(job.error);" in searcher
+
+
+def test_app_html_search_async_args_match_the_bridge_signature() -> None:
+    """The positional JS call must line up with the Python bridge parameters.
+
+    A missing ``per_site_limit`` used to shift every later argument one slot
+    left, so ``sort.sort`` ("quality") arrived as ``updated_after`` and every
+    desktop search failed with the YYYY-MM-DD error.
+    """
+    searcher = _js_block("async function doSearch()", "function resultCardHtml")
+    call = re.search(r'api\("search_async", ([^\n]+)\);', searcher)
+    assert call, "doSearch must call search_async"
+    args = [part.strip() for part in call.group(1).split(",")]
+    params = [
+        name
+        for name in inspect.signature(ApiBridge.search_async).parameters
+        if name != "self"
+    ]
+    assert len(args) == len(params), (
+        f"search_async call passes {len(args)} args, bridge expects {len(params)}: "
+        f"{args}"
+    )
+    by_name = dict(zip(params, args, strict=True))
+    assert by_name["keyword"] == "kw"
+    assert by_name["group"] == '$("#q-group").checked'
+    assert by_name["per_site_limit"] == "4"
+    assert by_name["min_words"] == "filters.min_words"
+    assert by_name["max_words"] == "filters.max_words"
+    assert by_name["updated_after"] == "filters.updated_after"
+    assert by_name["sort"] == "sort.sort"
+    assert by_name["order"] == "sort.order"
 
 
 def test_app_html_search_sort_controls_are_in_the_dom() -> None:
