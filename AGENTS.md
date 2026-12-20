@@ -39,7 +39,7 @@ git push origin main
 ## 官网部署
 
 - 站点目录：`website/`（纯静态，无构建步骤）
-- 线上地址：<http://43.165.170.43/noveldl/>
+- 线上地址：<http://150.158.156.47/noveldl/>
 - 服务器路径：`/var/www/noveldl`（root 所有，deploy 用户有免密 sudo）
 - 认证：本机 `~/.ssh/id_ed25519` 已加入服务器的 `authorized_keys`，部署**无需密码**
 - 部署脚本：`scripts/deploy_site.py`

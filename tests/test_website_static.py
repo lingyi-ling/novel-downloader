@@ -1492,7 +1492,7 @@ def test_canonical_and_locale_metadata(doc: _Doc) -> None:
     canonical = [
         data for data in doc.by_tag("link") if data[0].get("rel") == "canonical"
     ]
-    assert canonical and canonical[0][0]["href"] == "http://43.165.170.43/noveldl/"
+    assert canonical and canonical[0][0]["href"] == "http://150.158.156.47/noveldl/"
 
     alternates = {
         data["hreflang"]: data["href"]
@@ -1501,7 +1501,7 @@ def test_canonical_and_locale_metadata(doc: _Doc) -> None:
     }
     # The page is served in zh-CN by default, so its language alternate is the
     # canonical URL itself; only the en variant needs a query deep link.
-    assert alternates["zh-CN"] == "http://43.165.170.43/noveldl/"
+    assert alternates["zh-CN"] == "http://150.158.156.47/noveldl/"
     assert alternates["en"].endswith("?lang=en")
     assert alternates["x-default"].endswith("/noveldl/")
 
@@ -1512,11 +1512,11 @@ def test_robots_and_sitemap_agree(doc: _Doc) -> None:
     canonical = [
         data["href"] for data, _ in doc.by_tag("link") if data.get("rel") == "canonical"
     ][0]
-    changelog_url = "http://43.165.170.43/noveldl/changelog.html"
+    changelog_url = "http://150.158.156.47/noveldl/changelog.html"
 
     assert "Allow: /" in robots
-    assert "Sitemap: http://43.165.170.43/noveldl/sitemap.xml" in robots
-    assert "Sitemap: http://43.165.170.43/noveldl/sitemap.txt" in robots
+    assert "Sitemap: http://150.158.156.47/noveldl/sitemap.xml" in robots
+    assert "Sitemap: http://150.158.156.47/noveldl/sitemap.txt" in robots
 
     urls = [line.strip() for line in sitemap.splitlines() if line.strip()]
     assert urls[0] == canonical

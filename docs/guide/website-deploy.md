@@ -1,6 +1,6 @@
 # 官网静态站部署
 
-书音官网是 `website/` 下的纯静态站点：没有构建步骤，也没有包管理。线上由 nginx 从服务器的 `/var/www/noveldl` 提供服务，入口是 <http://43.165.170.43/noveldl/>。部署脚本 `scripts/deploy_site.py` 只做文件同步，**不修改 nginx 配置**。
+书音官网是 `website/` 下的纯静态站点：没有构建步骤，也没有包管理。线上由 nginx 从服务器的 `/var/www/noveldl` 提供服务，入口是 <http://150.158.156.47/noveldl/>。部署脚本 `scripts/deploy_site.py` 只做文件同步，**不修改 nginx 配置**。
 
 ## 部署清单
 
@@ -70,18 +70,18 @@ location = /noveldl/404.html {
 ```bash
 # 1) 不存在的路径：状态码必须是 404
 curl -s -o /dev/null -w '%{http_code}\n' \
-  http://43.165.170.43/noveldl/__no_such_page__
+  http://150.158.156.47/noveldl/__no_such_page__
 
 # 2) 响应体必须是自定义 404 页
-curl -s http://43.165.170.43/noveldl/__no_such_page__ | grep -F "404 · 页面未找到"
+curl -s http://150.158.156.47/noveldl/__no_such_page__ | grep -F "404 · 页面未找到"
 
 # 3) 逐字节核对线上错误页与源码一致
-curl -s http://43.165.170.43/noveldl/__no_such_page__ -o /tmp/live-404.html
+curl -s http://150.158.156.47/noveldl/__no_such_page__ -o /tmp/live-404.html
 cmp /tmp/live-404.html website/404.html && echo "404 page OK"
 
 # 4) internal 生效：直接请求 404.html 仍返回 404（不是 200）
 curl -s -o /dev/null -w '%{http_code}\n' \
-  http://43.165.170.43/noveldl/404.html
+  http://150.158.156.47/noveldl/404.html
 ```
 
 如果第 1 步得到 `404`、第 2 步却匹配不到自定义页内容，通常说明 nginx 没有加载 `error_page`。确认配置写在了正确的 `server` 块、已经 reload，并查看运行中的配置：
@@ -93,7 +93,7 @@ sudo nginx -T | grep -n "error_page"
 首页仍应逐字节一致：
 
 ```bash
-curl -s http://43.165.170.43/noveldl/index.html -o /tmp/live-index.html
+curl -s http://150.158.156.47/noveldl/index.html -o /tmp/live-index.html
 cmp /tmp/live-index.html website/index.html && echo "index OK"
 ```
 

@@ -36,7 +36,7 @@ SITEMAP = SITE / "sitemap.txt"
 SITEMAP_XML = SITE / "sitemap.xml"
 JS = SITE / "main.js"
 
-SITE_ORIGIN = "http://43.165.170.43"
+SITE_ORIGIN = "http://150.158.156.47"
 SITE_PREFIX = "/noveldl/"
 SITE_BASE = f"{SITE_ORIGIN}{SITE_PREFIX}"
 INDEX_URL = SITE_BASE

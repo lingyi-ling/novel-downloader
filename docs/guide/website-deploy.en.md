@@ -1,6 +1,6 @@
 # Website deployment
 
-The BookTone website is the plain static site under `website/`: no build step, no package manager. It is served by nginx from `/var/www/noveldl` on the server, at <http://43.165.170.43/noveldl/>. The deployment script `scripts/deploy_site.py` only syncs files; it **never modifies the nginx configuration**.
+The BookTone website is the plain static site under `website/`: no build step, no package manager. It is served by nginx from `/var/www/noveldl` on the server, at <http://150.158.156.47/noveldl/>. The deployment script `scripts/deploy_site.py` only syncs files; it **never modifies the nginx configuration**.
 
 ## Deployment manifest
 
@@ -70,18 +70,18 @@ Once the configuration is active, every nonexistent path should return `404` wit
 ```bash
 # 1) Nonexistent path: the status code must be 404
 curl -s -o /dev/null -w '%{http_code}\n' \
-  http://43.165.170.43/noveldl/__no_such_page__
+  http://150.158.156.47/noveldl/__no_such_page__
 
 # 2) The response body must be the custom 404 page
-curl -s http://43.165.170.43/noveldl/__no_such_page__ | grep -F "404 · 页面未找到"
+curl -s http://150.158.156.47/noveldl/__no_such_page__ | grep -F "404 · 页面未找到"
 
 # 3) Byte-for-byte check of the live error page against the source
-curl -s http://43.165.170.43/noveldl/__no_such_page__ -o /tmp/live-404.html
+curl -s http://150.158.156.47/noveldl/__no_such_page__ -o /tmp/live-404.html
 cmp /tmp/live-404.html website/404.html && echo "404 page OK"
 
 # 4) internal is effective: requesting 404.html directly still returns 404 (not 200)
 curl -s -o /dev/null -w '%{http_code}\n' \
-  http://43.165.170.43/noveldl/404.html
+  http://150.158.156.47/noveldl/404.html
 ```
 
 If step 1 returns `404` but step 2 does not find the custom page, nginx is usually not loading `error_page`. Confirm the directive is in the correct `server` block, that nginx was reloaded, and inspect the running configuration:
@@ -93,7 +93,7 @@ sudo nginx -T | grep -n "error_page"
 The home page should still match byte for byte:
 
 ```bash
-curl -s http://43.165.170.43/noveldl/index.html -o /tmp/live-index.html
+curl -s http://150.158.156.47/noveldl/index.html -o /tmp/live-index.html
 cmp /tmp/live-index.html website/index.html && echo "index OK"
 ```
 

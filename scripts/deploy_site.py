@@ -56,7 +56,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SITE_DIR = ROOT / "website"
 
-DEFAULT_HOST = "43.165.170.43"
+DEFAULT_HOST = "150.158.156.47"
 DEFAULT_USER = "ubuntu"
 DEFAULT_DOCROOT = "/var/www/noveldl"
 

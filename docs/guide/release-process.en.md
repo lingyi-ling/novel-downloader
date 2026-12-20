@@ -458,13 +458,13 @@ restores the previous directory.
 Verify byte for byte afterwards (`curl` and `cmp` are bash-side paths, so `/tmp` is fine):
 
 ```bash
-curl -s http://43.165.170.43/noveldl/index.html -o /tmp/live-index.html
+curl -s http://150.158.156.47/noveldl/index.html -o /tmp/live-index.html
 cmp /tmp/live-index.html website/index.html && echo "index OK"
 
-curl -s http://43.165.170.43/noveldl/__no_such_page__ -o /tmp/live-404.html
+curl -s http://150.158.156.47/noveldl/__no_such_page__ -o /tmp/live-404.html
 cmp /tmp/live-404.html website/404.html && echo "404 OK"
 
-curl -s http://43.165.170.43/noveldl/sitemap.xml -o /tmp/live-sitemap.xml
+curl -s http://150.158.156.47/noveldl/sitemap.xml -o /tmp/live-sitemap.xml
 cmp /tmp/live-sitemap.xml website/sitemap.xml && echo "sitemap OK"
 ```
 
