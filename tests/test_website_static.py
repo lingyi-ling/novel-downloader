@@ -1597,9 +1597,7 @@ def test_404_returns_to_site_navigation(error_doc: _Doc, doc: _Doc) -> None:
     # The in-page shortcuts must land on sections that actually exist.
     index_ids = set(doc.ids)
     fragments = {
-        href.split("#", 1)[1]
-        for href in hrefs
-        if href.startswith("/#") and "#" in href
+        href.split("#", 1)[1] for href in hrefs if href.startswith("/#") and "#" in href
     }
     assert {"features", "clients", "start", "download", "faq"} <= fragments
     assert fragments <= index_ids, f"dangling 404 targets: {fragments - index_ids}"
