@@ -228,6 +228,10 @@ input, select, textarea { font: inherit; color: inherit; }
 .topbar h1 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; color: var(--brand); }
 .topbar .sub { font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
 .topbar .spacer { flex: 1; }
+/* Download page: paste a book page URL straight into the queue. The field
+   shrinks/wraps with the other topbar actions on narrow windows. */
+#page-download .topbar { flex-wrap: wrap; }
+.url-dl-field { flex: 0 1 280px; width: 280px; max-width: 100%; min-width: 0; height: 34px; }
 
 .scroll { overflow-y: auto; padding: 2px 26px 26px; flex: 1; min-height: 0; }
 
@@ -965,6 +969,12 @@ mark { background: var(--accent-soft-2); color: var(--text); border-radius: 2px;
       <div class="topbar">
         <div><h1 data-i18n="Download">Download</h1><div class="sub" data-i18n="Live queue and progress">Live queue and progress</div></div>
         <div class="spacer"></div>
+        <div class="field url-dl-field">
+          <svg class="icon"><use href="#i-book"/></svg>
+          <label class="sr-only" id="lbl-url-dl" for="url-dl" data-i18n="Paste a book page URL…">Paste a book page URL…</label>
+          <input id="url-dl" aria-labelledby="lbl-url-dl" data-i18n-ph="Paste a book page URL…" placeholder="Paste a book page URL…" autocomplete="off" spellcheck="false">
+        </div>
+        <button type="button" class="btn btn-primary" id="btn-url-dl"><span class="spin" id="url-dl-spin" aria-hidden="true"></span><span data-i18n="Download link">Download link</span></button>
         <button class="btn btn-ghost" id="btn-retry-failed" disabled><svg class="icon"><use href="#i-refresh"/></svg><span data-i18n="Retry all failed">Retry all failed</span></button>
         <button class="btn btn-ghost" id="btn-refresh-tasks"><svg class="icon"><use href="#i-refresh"/></svg><span data-i18n="Refresh">Refresh</span></button>
       </div>
@@ -2814,9 +2824,20 @@ $("#q-sort").addEventListener("change", () => {
   persistSearchSort();
 });
 $("#q-order").addEventListener("change", persistSearchSort);
+/* url-input-start */
+function isPastedBookUrl(text) {
+  return /^https?:\/\//i.test(String(text == null ? "" : text).trim());
+}
+/* url-input-end */
 async function doSearch() {
   const kw = $("#q").value.trim();
   if (!kw) return;
+  // A pasted book page URL is not a keyword: queue it directly instead of
+  // fanning the string out to every site's search endpoint.
+  if (isPastedBookUrl(kw)) {
+    await submitUrlDownload(kw);
+    return;
+  }
   const filters = readSearchFilters();
   if (!filters) return;
   const sort = searchSortSelection();
@@ -3411,6 +3432,47 @@ $("#q-group").checked = store.get("merge_same_book", true) !== false;
 $("#q-group").addEventListener("change", () => store.set("merge_same_book", $("#q-group").checked));
 
 /* ================================================================ download */
+/* Shared entry point for the download page's URL box and for a book URL
+   pasted into the search box. The bridge resolves the site/book id; the page
+   only reports the outcome and refreshes the queue. */
+let urlDownloadBusy = false;
+async function submitUrlDownload(rawUrl, inputEl = null) {
+  const url = String(rawUrl == null ? "" : rawUrl).trim();
+  if (!url) {
+    toast(t("Enter a book URL"), "warn", 6000);
+    if (inputEl) inputEl.focus();
+    return false;
+  }
+  if (urlDownloadBusy) return false;
+  urlDownloadBusy = true;
+  const btn = $("#btn-url-dl");
+  const spin = $("#url-dl-spin");
+  if (btn) btn.disabled = true;
+  if (spin) spin.classList.add("on");
+  let ok = false;
+  try {
+    const r = await api("add_task_by_url", url);
+    if (r && r.ok) {
+      ok = true;
+      toast(t("Added to the download queue"), "ok");
+      if (inputEl && inputEl.id === "url-dl") inputEl.value = "";
+      if (currentPage !== "download") showPage("download");
+      await refreshTasks();
+    } else {
+      toast((r && r.error) || t("Could not queue this book"), "err", 7000);
+    }
+  } catch (e) {
+    toast(String((e && e.message) || e) || t("Could not queue this book"), "err", 7000);
+  } finally {
+    urlDownloadBusy = false;
+    if (btn) btn.disabled = false;
+    if (spin) spin.classList.remove("on");
+  }
+  return ok;
+}
+$("#btn-url-dl").onclick = () => submitUrlDownload($("#url-dl").value, $("#url-dl"));
+$("#url-dl").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); submitUrlDownload($("#url-dl").value, $("#url-dl")); } });
+
 let taskTimer = null;
 const knownStatus = new Map();
 /* Failed-task error text is kept beside the snapshot instead of in a data-*

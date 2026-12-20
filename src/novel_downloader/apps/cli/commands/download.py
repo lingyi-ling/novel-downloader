@@ -255,6 +255,9 @@ class DownloadCmd(Command):
             ui.info(t("No --site provided; detecting site from URL..."))
 
             raw_url = book_args[0]
+            if not raw_url:
+                fail(t("No URL provided."), EXIT_USAGE)
+
             resolved = resolve_book_url(raw_url)
             if not resolved:
                 fail(
@@ -264,8 +267,9 @@ class DownloadCmd(Command):
                     EXIT_USAGE,
                 )
 
-            site = resolved["site_key"].strip()
-            book_id = resolved.get("book_id")
+            site = str(resolved.get("site_key") or "").strip()
+            raw_book_id = resolved.get("book_id")
+            book_id = str(raw_book_id).strip() if raw_book_id is not None else ""
 
             if not book_id:
                 fail(
@@ -273,9 +277,15 @@ class DownloadCmd(Command):
                     EXIT_USAGE,
                 )
 
+            # Validate the resolved values before the configuration is loaded:
+            # they become directory names under the data root, so an escaping
+            # site/book ID is a usage error even when no configuration exists.
+            site = require_safe_site(site)
+            book_id = require_safe_book_id(book_id)
+
             books = [
                 BookConfig(
-                    book_id=str(book_id).strip(),
+                    book_id=book_id,
                     start_id=start,
                     end_id=end,
                 )

@@ -17,7 +17,14 @@ from datetime import date
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 from novel_downloader.infra.paths import is_safe_path_component
 
@@ -63,6 +70,11 @@ MAX_KEYWORD_LENGTH = 200
 
 #: Longest display title accepted for a download task or watchlist entry.
 MAX_TITLE_LENGTH = 512
+
+#: Longest book page URL accepted by ``POST /api/v1/tasks``. Matches the
+#: resolver's own ceiling (``book_url_resolver._MAX_URL_LENGTH``): longer
+#: input is paste garbage and is rejected before it reaches the resolver.
+MAX_TASK_URL_LENGTH = 8192
 
 #: Longest browse category id accepted.
 MAX_CATEGORY_ID_LENGTH = 128
@@ -278,6 +290,49 @@ def validate_title(value: str | None) -> str | None:
     return cleaned or None
 
 
+def validate_task_url(value: str | None) -> str | None:
+    """
+    Normalize an optional book page URL for ``POST /api/v1/tasks``.
+
+    Blank input collapses to ``None`` (the caller must then supply
+    ``site``/``book_id``). Non-http(s) schemes, malformed authorities, control
+    characters, unpaired surrogates and overlong values are rejected with
+    ``422``; the URL is only resolved against the site registry later, so a
+    well-formed but unknown URL is a route-level ``422`` rather than a schema
+    error.
+    """
+    if value is None:
+        return None
+    if _has_surrogate(value):
+        raise ValueError("url must not contain unpaired surrogate characters")
+    if len(value) > MAX_TASK_URL_LENGTH:
+        raise ValueError(f"url must be at most {MAX_TASK_URL_LENGTH} characters long")
+    if _CONTROL_CHARS.search(value):
+        raise ValueError("url must not contain control characters")
+    cleaned = value.strip().lstrip("\ufeff").strip()
+    if not cleaned:
+        return None
+    try:
+        parsed = urlsplit(cleaned)
+    except ValueError as exc:
+        raise ValueError("url must be a valid http or https URL") from exc
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"}:
+        raise ValueError("url scheme must be http or https")
+    if not parsed.netloc or not parsed.hostname:
+        raise ValueError("url must be a valid http or https URL")
+    return cleaned
+
+
+def _task_url_requested(value: Any) -> bool:
+    """Whether a raw ``url`` value selects the URL form of task creation."""
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip().lstrip("\ufeff").strip())
+    return True
+
+
 def validate_category_id(value: str | None) -> str | None:
     """Normalize an optional browse category id; blank means "ranking page"."""
     if value is None:
@@ -415,6 +470,10 @@ SiteKey = Annotated[str, AfterValidator(validate_site_key)]
 Keyword = Annotated[str, AfterValidator(validate_keyword)]
 #: An optional display title (blank collapses to ``None``).
 Title = Annotated[str | None, AfterValidator(validate_title)]
+#: An optional book page URL for ``POST /api/v1/tasks`` (blank collapses to ``None``).
+TaskUrl = Annotated[str | None, AfterValidator(validate_task_url)]
+#: A required ``book_id`` when the task is addressed by site + id.
+TaskBookId = Annotated[str, Field(min_length=1), AfterValidator(validate_book_id)]
 #: An optional browse category id (blank collapses to ``None``).
 CategoryId = Annotated[str | None, AfterValidator(validate_category_id)]
 #: A bounded music platform key.
@@ -609,12 +668,116 @@ class BrowseRequest(BaseModel):
     limit: int = Field(default=20, ge=1, le=100)
 
 
-class TaskCreateRequest(BaseModel):
-    """Body of ``POST /api/v1/tasks``."""
+#: Sentinels used by :class:`TaskCreateRequest` to express the
+#: ``url``-vs-``site``/``book_id`` rule in a field validator.
+_REQUIRED = object()
+_URL_ABSENT = object()
+_URL_CONFLICT = object()
 
-    title: Title = None
-    site: SiteKey
-    book_id: BookId = Field(min_length=1)
+
+class TaskCreateRequest(BaseModel):
+    """Body of ``POST /api/v1/tasks``.
+
+    Two equivalent ways to name the book:
+
+    * ``site`` + ``book_id`` — the historical form; both are required when no
+      ``url`` is supplied and validated exactly as before.
+    * ``url`` — a book page link; the route resolves it to a site key and
+      book id via :mod:`novel_downloader.infra.book_url_resolver`.
+
+    Supplying ``url`` together with ``site`` or ``book_id`` is a ``422``: the
+    request must pick one addressing mode. ``url`` is limited to
+    :data:`MAX_TASK_URL_LENGTH` characters and to ``http`` / ``https``
+    schemes.
+    """
+
+    title: Title = Field(
+        default=None,
+        description=(
+            "Optional display title. Blank collapses to null, which makes the "
+            "route generate ``<site> (id = <book_id>)`` from the resolved "
+            "identity."
+        ),
+    )
+    url: TaskUrl = Field(
+        default=None,
+        max_length=MAX_TASK_URL_LENGTH,
+        description=(
+            "Book page URL (http or https, at most 8192 characters). When "
+            "present, ``site`` and ``book_id`` must be omitted; the server "
+            "resolves them from the URL. An unrecognised or chapter-only URL "
+            "is rejected with ``422`` and no task is queued."
+        ),
+        examples=["https://www.qidian.com/book/1234567890/"],
+    )
+    site: SiteKey | None = Field(
+        default=None,
+        description=(
+            "Site key (for example ``qidian``). Required together with "
+            "``book_id`` when ``url`` is absent; must be omitted when "
+            "``url`` is supplied."
+        ),
+        examples=["qidian"],
+    )
+    book_id: TaskBookId | None = Field(
+        default=None,
+        description=(
+            "Site-specific book id. Required together with ``site`` when "
+            "``url`` is absent; must be omitted when ``url`` is supplied."
+        ),
+        examples=["1234567890"],
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _prepare_target_fields(cls, data: Any) -> Any:
+        """Apply the url-vs-(site, book_id) addressing rule before validation.
+
+        Pydantic cannot express "required unless another optional field is
+        set" in JSON Schema, so the missing/conflicting state is carried as
+        sentinels and reported by the field validators below (keeping the
+        error location on ``site`` / ``book_id``).
+        """
+        if not isinstance(data, dict):
+            return data
+        prepared = dict(data)
+        if _task_url_requested(prepared.get("url")):
+            for field in ("site", "book_id"):
+                if field not in prepared or prepared[field] is None:
+                    prepared[field] = _URL_ABSENT
+                else:
+                    prepared[field] = _URL_CONFLICT
+        else:
+            for field in ("site", "book_id"):
+                if field not in prepared:
+                    prepared[field] = _REQUIRED
+        return prepared
+
+    @field_validator("site", mode="before")
+    @classmethod
+    def _site_target(cls, value: Any) -> Any:
+        if value is _REQUIRED:
+            raise PydanticCustomError("missing", "Field required")
+        if value is _URL_ABSENT:
+            return None
+        if value is _URL_CONFLICT:
+            raise ValueError("site and book_id must not be combined with url")
+        if value is None:
+            raise PydanticCustomError("string_type", "Input should be a valid string")
+        return value
+
+    @field_validator("book_id", mode="before")
+    @classmethod
+    def _book_target(cls, value: Any) -> Any:
+        if value is _REQUIRED:
+            raise PydanticCustomError("missing", "Field required")
+        if value is _URL_ABSENT:
+            return None
+        if value is _URL_CONFLICT:
+            raise ValueError("book_id must not be combined with url")
+        if value is None:
+            raise PydanticCustomError("string_type", "Input should be a valid string")
+        return value
 
 
 class LoginSubmitRequest(BaseModel):

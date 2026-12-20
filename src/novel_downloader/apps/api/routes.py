@@ -81,6 +81,7 @@ from .constants import (
     MSG_MUSIC_PLATFORM_INIT_FAILED,
     MSG_MUSIC_UNAVAILABLE,
     MSG_TASK_NOT_FOUND,
+    MSG_TASK_URL_UNRESOLVED,
     MSG_TIMED_OUT,
     MSG_UNKNOWN_MUSIC_PLATFORM,
 )
@@ -107,6 +108,7 @@ from .schemas import (
     TaskCreateRequest,
     WatchlistAddRequest,
     WatchlistCheckRequest,
+    validate_book_id,
     validate_site_key,
 )
 
@@ -1253,14 +1255,70 @@ async def get_task(
     return task_to_dict(task)
 
 
+def _resolved_field(info: Any, key: str) -> str:
+    """Read one string field from a resolver result (mapping or object)."""
+    value = info.get(key) if isinstance(info, dict) else getattr(info, key, None)
+    return str(value).strip() if value is not None else ""
+
+
+def _resolve_task_target(
+    site: str | None, book_id: str | None, url: str | None
+) -> tuple[str, str]:
+    """
+    Resolve a ``POST /api/v1/tasks`` body into ``(site, book_id)``.
+
+    ``TaskCreateRequest`` guarantees exactly one addressing mode: either the
+    ``site``/``book_id`` pair or ``url``. A URL is resolved through
+    :mod:`novel_downloader.infra.book_url_resolver`; the resolved identity is
+    validated with the same ``SiteKey``/``BookId`` rules as an explicit pair,
+    so a hostile resolver result can never reach the queue. A URL that cannot
+    be resolved (unknown host, chapter-only page, missing book id) is a fixed
+    ``422`` and never echoes the caller's URL.
+    """
+    if url is None:
+        assert site is not None and book_id is not None
+        return site, book_id
+
+    from novel_downloader.infra import book_url_resolver
+
+    resolver = getattr(book_url_resolver, "resolve_book_target", None)
+    if resolver is None:
+        resolver = book_url_resolver.resolve_book_url
+    try:
+        info = resolver(url)
+    except Exception as exc:  # noqa: BLE001 - malformed URL is a client error
+        logger.warning("Book URL resolution failed: %s", type(exc).__name__)
+        info = None
+    if not info:
+        raise HTTPException(status_code=422, detail=MSG_TASK_URL_UNRESOLVED)
+
+    raw_site = _resolved_field(info, "site_key")
+    raw_book_id = _resolved_field(info, "book_id")
+    if not raw_site or not raw_book_id:
+        raise HTTPException(status_code=422, detail=MSG_TASK_URL_UNRESOLVED)
+    try:
+        resolved_site = validate_site_key(raw_site)
+        resolved_book_id = validate_book_id(raw_book_id)
+    except ValueError as exc:
+        logger.warning("Resolved book target failed validation: %s", exc)
+        raise HTTPException(status_code=422, detail=MSG_TASK_URL_UNRESOLVED) from exc
+    return resolved_site, resolved_book_id
+
+
 @router.post("/tasks", tags=["tasks"])
 async def create_task(
     body: TaskCreateRequest,
     mgr: Annotated[TaskManager, Depends(get_manager)],
 ) -> dict[str, Any]:
-    """Queue a download task."""
-    title = (body.title or "").strip() or f"{body.site} (id = {body.book_id})"
-    task = await mgr.add_task(title=title, site=body.site, book_id=body.book_id)
+    """Queue a download task.
+
+    The body names the book either by ``site`` + ``book_id`` or by a book page
+    ``url``; the URL form is resolved to the same pair before queueing. The
+    response shape is identical in both modes.
+    """
+    site, book_id = _resolve_task_target(body.site, body.book_id, body.url)
+    title = (body.title or "").strip() or f"{site} (id = {book_id})"
+    task = await mgr.add_task(title=title, site=site, book_id=book_id)
     return task_to_dict(task)
 
 

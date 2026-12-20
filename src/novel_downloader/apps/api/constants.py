@@ -30,6 +30,7 @@ __all__ = [
     "MSG_MUSIC_UNAVAILABLE",
     "MSG_PLAYLIST_WRITE_FAILED",
     "MSG_TASK_NOT_FOUND",
+    "MSG_TASK_URL_UNRESOLVED",
     "MSG_TIMED_OUT",
     "MSG_UNKNOWN_MUSIC_PLATFORM",
 ]
@@ -41,6 +42,11 @@ __all__ = [
 #: ``detail`` of the 404 responses for unknown tasks (and the client's own
 #: error when its ``task()`` fallback cannot find the task either).
 MSG_TASK_NOT_FOUND = "Task not found: {task_id}"
+
+#: ``detail`` of the 422 response when ``POST /api/v1/tasks`` cannot resolve a
+#: book page URL into a site key and book id. Fixed text: the caller's URL is
+#: not echoed back into the error body.
+MSG_TASK_URL_UNRESOLVED = "Could not resolve site and book_id from url"
 
 # ---------------------------------------------------------------------------
 # Login credential requests

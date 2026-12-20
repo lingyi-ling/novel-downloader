@@ -618,7 +618,111 @@ Add a task:
 }
 ```
 
+You can also submit a book page link (`url`); the server resolves `site` and
+`book_id` from it:
+
+```json
+{
+  "title": "斗破苍穹",
+  "url": "https://www.qidian.com/book/123456/"
+}
+```
+
 `title` may be omitted; the API then generates `<site> (id = <book_id>)`.
+`url` and `site`/`book_id` are mutually exclusive (supplying both returns
+`422`); `url` accepts only `http`/`https`, is capped at 8192 characters, and
+an unresolvable book page returns `422` without queueing a task.
+
+### The `url` field of `POST /api/v1/tasks`
+
+`POST /api/v1/tasks` offers two equivalent ways to address a book; the body must use **exactly one**:
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title` | string \| null | No | Display title, at most 512 characters; blank collapses to `null`. When omitted or `null`, the API generates `<site> (id = <book_id>)` from the resolved identity. |
+| `url` | string \| null | One of `url` or `site` + `book_id` | Book page link; `http` / `https` only, at most 8192 characters; surrounding whitespace and a BOM are stripped, and a blank string counts as not supplied. |
+| `site` | string \| null | Required without `url` | Site key (e.g. `qidian`), at most 64 characters, only letters, digits, `_`, `-`, `.`. |
+| `book_id` | string \| null | Required without `url` | Book ID, 1–128 characters, without path separators, `:` or other Windows-reserved characters. |
+
+Rules:
+
+* **`url` and `site`/`book_id` are mutually exclusive**: sending `url` with `site` (or `book_id`) returns `422`; explicit `null` for `site`/`book_id` in URL mode counts as omitted.
+* **A blank `url`** (empty or whitespace-only) counts as not supplied and the request falls back to the `site` + `book_id` form (so when neither is given the missing required fields produce `422`).
+* `url` is resolved by `novel_downloader.infra.book_url_resolver`, which supports built-in site extractors (91 extractors covering 115 host names) and rule sources' `hosts` + `resolve` (see [Book Sources](./book-sources.md) and [Rule DSL Reference](./rule-dsl.md#resolve-link-resolution)); built-in extractors take precedence over rule sources.
+* The resolved `site` / `book_id` are validated again with the same rules as the `site` / `book_id` fields; a value that cannot be a single path component (e.g. `..` or containing `/`) also returns `422`.
+* A chapter page link contributes only its `book_id`; the whole book is queued. A page without a `book_id` (for example a chapter-only page) returns `422`.
+
+**Response** (identical in both modes, `200`):
+
+```json
+{
+  "task_id": "3f2a9d4c1b6e4f8a9c0d1e2f3a4b5c6d",
+  "title": "qidian (id = 1234567890)",
+  "site": "qidian",
+  "book_id": "1234567890",
+  "status": "queued",
+  "chapters_done": 0,
+  "chapters_total": 0,
+  "progress": 0.0,
+  "error": null,
+  "exported_paths": {},
+  "created_at": 1717000000.0,
+  "finished_at": null,
+  "export_stage": null
+}
+```
+
+`site` and `book_id` are the **resolved** values; the response fields match a task object from `GET /api/v1/tasks`. Submitting a book that is already queued or running returns the existing task (`TaskManager.add_task` is idempotent).
+
+```bash
+# Queue by link
+curl -s -X POST "$BASE/api/v1/tasks" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://www.qidian.com/book/1234567890/"}'
+
+# With an explicit title
+curl -s -X POST "$BASE/api/v1/tasks" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"斗破苍穹","url":"https://www.qidian.com/book/1234567890/"}'
+```
+
+**Error codes** (`POST /api/v1/tasks`):
+
+| Status | Scenario | `detail` |
+| --- | --- | --- |
+| `401` | A token is configured but the request is missing it or carries a wrong one. | `Invalid or missing API token...` |
+| `403` | A browser request whose `Origin` is not a loopback address (when `--cors` is off). | Fixed origin-rejection message |
+| `413` | Request body exceeds 1 MiB. | Fixed message |
+| `415` | A body-bearing request's `Content-Type` is not JSON. | Fixed message |
+| `422` | Neither `url` nor `site`/`book_id`; `url` combined with `site`/`book_id`; `url` scheme not `http`/`https`, control characters, malformed or over 8192 characters; invalid `site`/`book_id`; `title` over 512 characters. | `Request validation failed: ...` plus `errors[]` |
+| `422` | `url` is valid but cannot be resolved to a site and book ID (unknown host, non-matching path, lookalike host, IP literal, chapter-only page, resolved value that cannot be a path component). | `Could not resolve site and book_id from url` (fixed text; the caller's URL is not echoed) |
+| `429` | Per-client-IP rate limit exceeded. | Fixed message with a `Retry-After` header |
+| `500` | Internal server error. | `Internal server error` |
+
+A validation `422` response looks like:
+
+```json
+{
+  "detail": "Request validation failed: url: Value error, url scheme must be http or https",
+  "errors": [
+    {
+      "type": "value_error",
+      "loc": ["body", "url"],
+      "msg": "Value error, url scheme must be http or https"
+    }
+  ]
+}
+```
+
+An unresolvable URL `422` has no `errors`:
+
+```json
+{"detail": "Could not resolve site and book_id from url"}
+```
+
+The embedded engine (desktop / Android standalone mode) accepts the same body and field rules on `POST /api/v1/tasks`, with the same `422` + `errors` shape; it implements no token check and never returns `401`.
 
 ### Pagination
 

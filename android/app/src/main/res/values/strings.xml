@@ -153,6 +153,19 @@
     <string name="tasks_detail_expanded">详情已展开</string>
     <string name="tasks_detail_collapsed">详情已收起</string>
 
+    <!-- 任务：粘贴链接下载 -->
+    <string name="url_download_add">添加书籍</string>
+    <string name="url_download_dialog_title">粘贴书籍链接</string>
+    <string name="url_download_dialog_hint">粘贴书籍页面链接，自动识别站点并加入下载队列。</string>
+    <string name="url_download_hint">书籍页面链接</string>
+    <string name="url_download_paste">粘贴链接</string>
+    <string name="url_download_submitting">正在加入…</string>
+    <string name="url_download_added">已加入下载队列</string>
+    <string name="url_download_error_empty">请粘贴书籍页面链接</string>
+    <string name="url_download_error_scheme">只支持 http:// 或 https:// 链接</string>
+    <string name="url_download_error_invalid">链接格式无效</string>
+    <string name="url_download_error_too_long">链接过长（最多 %1$d 个字符）</string>
+
     <!-- 历史 -->
     <string name="history_files">共 %1$d 个文件</string>
     <string name="history_download_named">下载 %1$s</string>

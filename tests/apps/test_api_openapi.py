@@ -67,7 +67,7 @@ EXPECTED_SCHEMA_FIELDS: dict[str, set[str]] = {
         "updated_after",
     },
     "BrowseRequest": {"site", "category_id", "gender", "limit"},
-    "TaskCreateRequest": {"title", "site", "book_id"},
+    "TaskCreateRequest": {"title", "url", "site", "book_id"},
     "WatchlistAddRequest": {"site", "book_id", "title"},
     "WatchlistCheckRequest": {"download"},
     "LoginSubmitRequest": {"values"},
@@ -582,7 +582,16 @@ def test_key_schema_fields_are_present(spec: dict[str, Any], name: str) -> None:
 
 def test_schema_required_fields_are_stable(spec: dict[str, Any]) -> None:
     task = _member_schema(spec, "TaskCreateRequest")
-    assert set(task["required"]) == {"site", "book_id"}
+    # ``POST /tasks`` has two equivalent addressing modes: ``url`` alone, or
+    # ``site`` + ``book_id`` together (enforced by a model validator, so none
+    # of the fields is unconditionally required in the JSON Schema).
+    assert "required" not in task
+    properties = task["properties"]
+    assert set(properties) == {"title", "url", "site", "book_id"}
+    assert all(
+        str(properties[name].get("description", "")).strip()
+        for name in ("url", "site", "book_id")
+    )
 
     download = _member_schema(spec, "MusicDownloadRequest")
     assert set(download["required"]) == {"tracks"}

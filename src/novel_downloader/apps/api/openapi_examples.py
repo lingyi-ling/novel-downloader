@@ -27,6 +27,7 @@ from novel_downloader.apps.api.constants import (
     LABEL_MUSIC_DOWNLOAD,
     MSG_BROWSE_UNSUPPORTED,
     MSG_MUSIC_UNAVAILABLE,
+    MSG_TASK_URL_UNRESOLVED,
     MSG_TIMED_OUT,
     MSG_UNKNOWN_MUSIC_PLATFORM,
 )
@@ -96,11 +97,18 @@ REQUEST_EXAMPLES: dict[tuple[str, str], dict[str, Any]] = {
     },
     ("/api/v1/tasks", "post"): {
         "queued_task": {
-            "summary": "Queue a download",
+            "summary": "Queue a download by site and book id",
             "value": {
                 "title": "斗破苍穹",
                 "site": "qidian",
                 "book_id": "1234567890",
+            },
+        },
+        "queued_task_by_url": {
+            "summary": "Queue a download from a book page URL",
+            "value": {
+                "title": "斗破苍穹",
+                "url": "https://www.qidian.com/book/1234567890/",
             },
         },
     },
@@ -216,6 +224,12 @@ RESPONSE_EXAMPLES: dict[tuple[str, str, str], dict[str, Any]] = {
         "queued_task": {
             "summary": "Task queued for download",
             "value": dict(_TASK),
+        },
+    },
+    ("/api/v1/tasks", "post", "422"): {
+        "unresolved_url": {
+            "summary": "The book URL could not be resolved to site and book_id",
+            "value": {"detail": MSG_TASK_URL_UNRESOLVED},
         },
     },
     ("/api/v1/music/search", "post", "200"): {

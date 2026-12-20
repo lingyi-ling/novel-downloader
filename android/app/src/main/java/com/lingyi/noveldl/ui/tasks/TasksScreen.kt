@@ -28,6 +28,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -148,6 +149,12 @@ fun TasksScreen(
     var synced by remember { mutableStateOf(false) }
     // Task flashing after a notification tap.
     var highlightedId by remember { mutableStateOf<String?>(null) }
+    var showAddBookDialog by remember { mutableStateOf(false) }
+    // URL submission in flight; the dialog's Download button waits on it.
+    var submittingBookUrl by remember { mutableStateOf(false) }
+    // Server-side rejection shown inside the dialog so the pasted URL stays
+    // editable instead of forcing the user to open it again.
+    var addBookError by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -349,6 +356,36 @@ fun TasksScreen(
         onMessage(context.getString(R.string.tasks_error_copied))
     }
 
+    /** Queues a book from a pasted page URL via `POST /api/v1/tasks` `url`. */
+    fun submitBookUrl(raw: String) {
+        if (submittingBookUrl) return
+        val body = urlDownloadRequest(raw).request
+        if (body == null) {
+            // The dialog validates before calling; this guards programmatic callers.
+            val error = validateBookUrl(raw).error ?: UrlInputError.INVALID
+            addBookError = if (error == UrlInputError.TOO_LONG) {
+                context.getString(urlInputErrorRes(error), MAX_BOOK_URL_LENGTH)
+            } else {
+                context.getString(urlInputErrorRes(error))
+            }
+            return
+        }
+        submittingBookUrl = true
+        addBookError = null
+        scope.launch {
+            Api.call { Api.service().addTask(body) }
+                .onSuccess {
+                    showAddBookDialog = false
+                    onMessage(context.getString(R.string.url_download_added))
+                    refreshNow()
+                }
+                .onFailure {
+                    addBookError = context.getString(R.string.state_error, apiErrorMessage(context, it))
+                }
+            submittingBookUrl = false
+        }
+    }
+
     /** Submits credential values for [req] and closes the dialog on success. */
     fun submitLogin(req: LoginRequestDto, values: Map<String, String>) {
         // Guarded like every other screen action so a double-tap on the
@@ -382,9 +419,17 @@ fun TasksScreen(
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Button(
+                    onClick = {
+                        addBookError = null
+                        showAddBookDialog = true
+                    },
+                ) {
+                    Text(stringResource(R.string.url_download_add))
+                }
                 TextButton(onClick = { refreshNow() }) {
                     Text(stringResource(R.string.action_refresh))
                 }
@@ -503,6 +548,124 @@ fun TasksScreen(
             onSubmit = ::submitLogin,
         )
     }
+    if (showAddBookDialog) {
+        AddBookByUrlDialog(
+            submitting = submittingBookUrl,
+            serverError = addBookError,
+            onInputChanged = { addBookError = null },
+            onDismiss = {
+                if (!submittingBookUrl) {
+                    addBookError = null
+                    showAddBookDialog = false
+                }
+            },
+            onSubmit = ::submitBookUrl,
+        )
+    }
+}
+
+/**
+ * "Add a book" by pasting its page URL. The URL is validated locally first
+ * (empty, non-http(s), malformed, overlong); the paste button reads the
+ * clipboard so the user does not need a long-press menu. A server rejection
+ * stays inside the dialog with the pasted URL preserved for editing.
+ */
+@Composable
+private fun AddBookByUrlDialog(
+    submitting: Boolean,
+    serverError: String?,
+    onInputChanged: () -> Unit,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var url by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    fun validationMessage(raw: String): String? {
+        val error = validateBookUrl(raw).error ?: return null
+        return if (error == UrlInputError.TOO_LONG) {
+            context.getString(urlInputErrorRes(error), MAX_BOOK_URL_LENGTH)
+        } else {
+            context.getString(urlInputErrorRes(error))
+        }
+    }
+
+    fun submit() {
+        if (submitting) return
+        val message = validationMessage(url)
+        localError = message
+        if (message == null) onSubmit(url)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.url_download_dialog_title)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    stringResource(R.string.url_download_dialog_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = {
+                        url = it
+                        localError = null
+                        onInputChanged()
+                    },
+                    label = { Text(stringResource(R.string.url_download_hint)) },
+                    singleLine = true,
+                    isError = localError != null || serverError != null,
+                    supportingText = {
+                        val shown = localError ?: serverError
+                        if (shown != null) {
+                            Text(
+                                shown,
+                                modifier = Modifier.semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    onClick = {
+                        val pasted = clipboard.getText()?.text.orEmpty()
+                        url = pasted
+                        localError = null
+                        onInputChanged()
+                    },
+                    enabled = !submitting,
+                ) {
+                    Text(stringResource(R.string.url_download_paste))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { submit() },
+                enabled = !submitting && url.isNotBlank(),
+            ) {
+                Text(
+                    stringResource(
+                        if (submitting) R.string.url_download_submitting else R.string.action_download,
+                    ),
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !submitting) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }
 
 @Composable

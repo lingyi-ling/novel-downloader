@@ -209,19 +209,67 @@ def _make_info(
     }
 
 
+def _is_safe_identifier(value: str | None) -> bool:
+    """Whether a resolved site/book/chapter identifier is a single safe name.
+
+    Resolved values become directory names under the data root (and are also
+    echoed by the CLI/REST/desktop layers), so a value containing a path
+    separator, ``..``, a percent-encoded separator or an empty/blank name must
+    never escape the resolver.
+    """
+    if value is None:
+        return True
+    text = str(value)
+    if not text or not text.strip():
+        return False
+    if ".." in text:
+        return False
+    lowered = text.lower()
+    if "%2f" in lowered or "%5c" in lowered or "%2e%2e" in lowered:
+        return False
+    from novel_downloader.infra.paths import is_safe_path_component
+
+    return is_safe_path_component(text)
+
+
+def _safe_book_info(info: object) -> BookURLInfo | None:
+    """Return ``info`` only when every resolved identifier is path-safe."""
+    if not isinstance(info, dict):
+        return None
+    site_key = info.get("site_key")
+    book_id = info.get("book_id")
+    chapter_id = info.get("chapter_id")
+    if not isinstance(site_key, str) or not site_key.strip():
+        return None
+    if not (
+        _is_safe_identifier(site_key)
+        and _is_safe_identifier(book_id if isinstance(book_id, str) else None)
+        and _is_safe_identifier(chapter_id if isinstance(chapter_id, str) else None)
+    ):
+        return None
+    return {
+        "site_key": site_key,
+        "book_id": book_id if isinstance(book_id, str) else None,
+        "chapter_id": chapter_id if isinstance(chapter_id, str) else None,
+    }
+
+
 def resolve_book_url(url: str) -> BookURLInfo | None:
     """
     Resolve a novel site URL into a standardized BookURLInfo.
 
       * If an extractor matches, return a BookURLInfo dict.
       * Otherwise, fall back to the rule-driven ("book source") registry.
+      * Resolved identifiers are validated as single path components so a
+        crafted URL can never yield a ``..``/separator-escaping site key or
+        book/chapter ID.
 
     :param url: URL string.
     :return: BookURLInfo dict or None if unresolved.
     """
     host, path, query = _normalize_host_and_path(url)
     if extractor := _REGISTRY.get(host):
-        return extractor(path, query)
+        return _safe_book_info(extractor(path, query))
 
     # Rule-based sources are resolved by host + regex declared in their JSON.
     try:
@@ -230,7 +278,7 @@ def resolve_book_url(url: str) -> BookURLInfo | None:
         return None
 
     info = _resolve_rule_url(host, path, query)
-    return info  # type: ignore[return-value]
+    return _safe_book_info(info)
 
 
 @register_extractor(["www.aaatxt.com"])

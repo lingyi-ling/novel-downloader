@@ -8454,3 +8454,213 @@ def test_app_html_settings_clear_search_cache_needs_confirmation() -> None:
         "Could not clear the search cache",
     ):
         assert key in catalog
+
+
+# ---------------------------------------------------------------------------
+# Web front end (web_assets): download by pasted book URL
+# ---------------------------------------------------------------------------
+
+
+def test_app_html_download_topbar_has_url_input_and_button() -> None:
+    """The download page exposes a labelled URL field and a submit button."""
+    assert 'id="url-dl"' in APP_HTML
+    assert 'id="btn-url-dl"' in APP_HTML
+    input_tag = re.search(r"<input[^>]*id=\"url-dl\"[^>]*>", APP_HTML)
+    assert input_tag, "missing #url-dl input"
+    assert 'aria-labelledby="lbl-url-dl"' in input_tag.group(0)
+    assert 'data-i18n-ph="Paste a book page URL…"' in input_tag.group(0)
+    assert 'placeholder="Paste a book page URL…"' in input_tag.group(0)
+    label_tag = re.search(r"<label[^>]*id=\"lbl-url-dl\"[^>]*>", APP_HTML)
+    assert label_tag, "missing #lbl-url-dl label"
+    assert 'for="url-dl"' in label_tag.group(0)
+    assert 'class="sr-only"' in label_tag.group(0)
+    assert 'data-i18n="Paste a book page URL…"' in label_tag.group(0)
+    button_tag = re.search(r"<button[^>]*id=\"btn-url-dl\"[^>]*>", APP_HTML)
+    assert button_tag, "missing #btn-url-dl button"
+    assert 'type="button"' in button_tag.group(0)
+    assert 'class="btn btn-primary"' in button_tag.group(0)
+    button_line = next(
+        line for line in APP_HTML.splitlines() if 'id="btn-url-dl"' in line
+    )
+    assert 'data-i18n="Download link"' in button_line
+    # The URL field and button live inside the download page topbar.
+    download = _js_block('id="page-download"', 'id="page-history"')
+    assert 'id="url-dl"' in download
+    assert 'id="btn-url-dl"' in download
+
+
+def test_app_html_url_download_js_contract() -> None:
+    """The handler calls the bridge, handles Enter, and reports both outcomes."""
+    assert "async function submitUrlDownload(rawUrl, inputEl = null)" in APP_HTML
+    assert 'api("add_task_by_url", url)' in APP_HTML
+    assert 'toast(t("Added to the download queue"), "ok")' in APP_HTML
+    assert 'toast(t("Enter a book URL"), "warn", 6000)' in APP_HTML
+    assert 't("Could not queue this book")' in APP_HTML
+    # Loading state disables the button and shows the spinner.
+    handler = _js_block("async function submitUrlDownload(", "\n\nlet taskTimer")
+    assert "if (btn) btn.disabled = true;" in handler
+    assert 'if (spin) spin.classList.add("on");' in handler
+    assert "if (btn) btn.disabled = false;" in handler
+    assert 'if (spin) spin.classList.remove("on");' in handler
+    # Success refreshes the queue and lands on the download page.
+    assert "await refreshTasks();" in handler
+    assert 'if (currentPage !== "download") showPage("download");' in handler
+    # Enter submits without firing during IME composition.
+    assert (
+        '$("#url-dl").addEventListener("keydown", e => { '
+        'if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); '
+        'submitUrlDownload($("#url-dl").value, $("#url-dl")); } });' in APP_HTML
+    )
+    assert (
+        '$("#btn-url-dl").onclick = () => '
+        'submitUrlDownload($("#url-dl").value, $("#url-dl"));' in APP_HTML
+    )
+
+
+def test_app_html_do_search_routes_pasted_url_to_url_download() -> None:
+    """A pasted http(s) URL bypasses keyword search and queues directly."""
+    searcher = _js_block("async function doSearch()", "function resultCardHtml")
+    assert "if (isPastedBookUrl(kw)) {" in searcher
+    assert "await submitUrlDownload(kw);" in searcher
+    assert "return;" in searcher
+    # The URL check must run before any keyword search work starts.
+    assert searcher.index("if (isPastedBookUrl(kw))") < searcher.index(
+        "const filters = readSearchFilters();"
+    )
+
+
+def test_is_pasted_book_url_recognises_only_http_schemes(tmp_path: Path) -> None:
+    """The URL branch matches http:// and https:// only, case-insensitively."""
+    start = APP_HTML.index("/* url-input-start */")
+    end = APP_HTML.index("/* url-input-end */")
+    harness = (
+        "const assert = require('assert');\n"
+        + APP_HTML[start:end]
+        + "\n"
+        + """assert.strictEqual(
+  isPastedBookUrl("https://www.qidian.com/book/42/"), true);
+assert.strictEqual(isPastedBookUrl("http://example.com/a"), true);
+assert.strictEqual(isPastedBookUrl("  HTTPS://Example.com/book/1 "), true);
+assert.strictEqual(isPastedBookUrl("HTTP://example.com"), true);
+assert.strictEqual(isPastedBookUrl("qidian.com/book/42"), false);
+assert.strictEqual(isPastedBookUrl("ftp://example.com/book/1"), false);
+assert.strictEqual(isPastedBookUrl("javascript:alert(1)"), false);
+assert.strictEqual(isPastedBookUrl("http:/example.com"), false);
+assert.strictEqual(isPastedBookUrl(""), false);
+assert.strictEqual(isPastedBookUrl(null), false);
+assert.strictEqual(isPastedBookUrl("book title http://x"), false);
+console.log("ok");
+"""
+    )
+    path = tmp_path / "url_input.js"
+    path.write_text(harness, encoding="utf-8")
+    result = subprocess.run(
+        [_node(), str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ok" in result.stdout
+
+
+def test_app_html_url_download_keys_are_published_to_the_front_end() -> None:
+    """The new UI strings exist in the HTML and in the bridge catalogue."""
+    catalog = _i18n_catalog()
+    for key in (
+        "Paste a book page URL…",
+        "Download link",
+        "Added to the download queue",
+    ):
+        assert key in catalog, key
+    assert 'data-i18n="Download link"' in APP_HTML
+    assert 'data-i18n-ph="Paste a book page URL…"' in APP_HTML
+    assert 'data-i18n="Paste a book page URL…"' in APP_HTML
+
+
+def test_submit_url_download_handles_empty_and_failure_branches(
+    tmp_path: Path,
+) -> None:
+    """Empty input warns without calling the bridge; a rejected reply toasts."""
+    start = APP_HTML.index("let urlDownloadBusy = false;")
+    end = APP_HTML.index('$("#btn-url-dl").onclick', start)
+    harness = (
+        "const assert = require('assert');\n"
+        "const calls = [];\n"
+        "const toasts = [];\n"
+        "let focused = 0;\n"
+        "let refreshed = 0;\n"
+        "let shown = [];\n"
+        "let currentPage = 'search';\n"
+        "const btn = { disabled: false };\n"
+        "const spin = { classList: { add() {}, remove() {} } };\n"
+        "function $(sel) {\n"
+        "  if (sel === '#btn-url-dl') return btn;\n"
+        "  if (sel === '#url-dl-spin') return spin;\n"
+        "  return null;\n"
+        "}\n"
+        "function t(key) { return key; }\n"
+        "function toast(msg, kind) { toasts.push({ msg, kind }); }\n"
+        "function showPage(name) { shown.push(name); currentPage = name; }\n"
+        "async function refreshTasks() { refreshed++; }\n"
+        "let bridgeReply = { ok: true };\n"
+        "let bridgeError = null;\n"
+        "async function api(method, ...args) {\n"
+        "  calls.push({ method, args });\n"
+        "  if (bridgeError) throw bridgeError;\n"
+        "  return bridgeReply;\n"
+        "}\n"
+        + APP_HTML[start:end]
+        + r"""
+(async () => {
+  // Empty input: warn + focus, no bridge call.
+  const emptyInput = { id: "url-dl", value: "  ", focus() { focused++; } };
+  assert.strictEqual(await submitUrlDownload("   ", emptyInput), false);
+  assert.strictEqual(calls.length, 0);
+  assert.strictEqual(toasts[0].msg, "Enter a book URL");
+  assert.strictEqual(toasts[0].kind, "warn");
+  assert.strictEqual(focused, 1);
+
+  // Rejected reply: error toast, no refresh, button re-enabled.
+  bridgeReply = { ok: false, error: "Could not resolve the book URL" };
+  const input = { id: "url-dl", value: "https://bad.invalid/x", focus() {} };
+  assert.strictEqual(await submitUrlDownload("https://bad.invalid/x", input), false);
+  assert.strictEqual(calls[0].method, "add_task_by_url");
+  assert.strictEqual(calls[0].args[0], "https://bad.invalid/x");
+  assert.strictEqual(toasts[1].msg, "Could not resolve the book URL");
+  assert.strictEqual(toasts[1].kind, "err");
+  assert.strictEqual(refreshed, 0);
+  assert.strictEqual(btn.disabled, false);
+
+  // Thrown bridge error: still toasted and controls restored.
+  bridgeError = new Error("bridge not ready");
+  assert.strictEqual(
+    await submitUrlDownload("https://ok.example/book/1", input), false);
+  assert.strictEqual(toasts[2].msg, "bridge not ready");
+  assert.strictEqual(toasts[2].kind, "err");
+  assert.strictEqual(btn.disabled, false);
+
+  // Success: ok toast, input cleared, queue refreshed, download page shown.
+  bridgeError = null;
+  bridgeReply = { ok: true, task_id: "t1", site: "qidian", book_id: "1" };
+  assert.strictEqual(
+    await submitUrlDownload("https://ok.example/book/1", input), true);
+  assert.strictEqual(toasts[3].msg, "Added to the download queue");
+  assert.strictEqual(toasts[3].kind, "ok");
+  assert.strictEqual(input.value, "");
+  assert.strictEqual(refreshed, 1);
+  assert.deepStrictEqual(shown, ["download"]);
+  console.log("ok");
+})().catch(err => { console.error(err); process.exit(1); });
+"""
+    )
+    path = tmp_path / "url_download.js"
+    path.write_text(harness, encoding="utf-8")
+    result = subprocess.run(
+        [_node(), str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ok" in result.stdout

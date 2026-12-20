@@ -115,6 +115,9 @@ novel-cli download [-h] [--site SITE] [--config CONFIG] [--start START] [--end E
 ```bash
 # Approach 1: start the download directly via URL
 novel-cli download https://www.hetushu.com/book/5763/index.html
+# A chapter link also works: the book ID from the URL is downloaded as a whole book
+# (the chapter page is not turned into an implicit --start)
+novel-cli download https://www.aaatxt.com/yuedu/123_456.html
 
 # Approach 2: specify site + book ID
 novel-cli download --site b520 8_8187
@@ -130,6 +133,52 @@ novel-cli download --no-export --site qidian 1010868264
 # Approach 3: read the ID from the configuration file
 novel-cli download --site n23qb
 ```
+
+**URL mode (pasting a book page link)**
+
+Without `--site`, `download` treats its single positional argument as a book page URL, resolves `(site, book_id)`, and runs the normal download flow. `--site` and a URL cannot be mixed: `--site https://...` or `--site b520 <URL>` is a usage error (exit code `2`); the URL is never used as a site key or book ID.
+
+Resolution order and supported sources:
+
+1. **Built-in site extractors**: host-keyed extractors registered in `novel_downloader.infra.book_url_resolver` (currently 91 extractors covering 115 host names, including mirrors and alias domains; for example `b520` recognises `www.b520.cc`, `bqg6.xyz` and `www.b5200.org`).
+2. **Rule-based book sources**: hosts without a built-in extractor are passed to the rule registry. The rule must declare top-level `hosts` (lower-cased on load) and `resolve` (`book` / `chapter` regexes); see [Rule DSL Reference](./rule-dsl.md#resolve-link-resolution). A host hit with a missing or non-matching `resolve` still fails to resolve.
+3. **Precedence**: when a built-in extractor exists for the host, only that extractor is consulted and rule sources are not tried (even when the extractor returns `None` for that path there is no fallback). For example the built-in rule `biquge5r` on `www.biquge5.com` actually resolves to the built-in site `biquge5`.
+
+URL normalisation before resolution:
+
+* Leading/trailing whitespace and a BOM are stripped; anything over 8192 characters fails to resolve.
+* The scheme is case-insensitive and only `http` / `https` are accepted; `javascript:`, `data:`, `file:`, `ftp:` and similar are rejected. Scheme-less input (`www.b520.cc/8_8187/`) and protocol-relative links (`//www.b520.cc/8_8187/`) are read as `http` by the CLI.
+* The host is lower-cased, `user:pass@` and default ports (`:80` / `:443`) are dropped, a trailing root dot is stripped and non-ASCII hosts are IDNA-normalised. A non-default port is kept and does not match a registered host (`https://www.b520.cc:8443/...` fails). Lookalike hosts (e.g. `www.b520.cc.evil.example`) and IP literals never match.
+* Paths are normalised like a browser (`.` / `..`, repeated slashes, trailing `;params`); `?query` is not part of the path regex but is kept for extractors that read query parameters (such as `uaa`'s `?id=`).
+* Both book and chapter page links work: a chapter link contributes only its `book_id` and downloads the whole book; it does **not** become an implicit `--start` range. Pass `--start` / `--end` explicitly to download a subset.
+
+Error cases (all exit with code `2` before any download starts):
+
+| Case | Output (English UI) |
+| --- | --- |
+| No `--site` and no positional argument | `No book ID or URL provided. Pass a book URL, or use --site SITE [book_id ...].` |
+| No `--site` and more than one URL | `Expected exactly one URL argument when --site is omitted (got N).` |
+| URL is empty or whitespace-only | `No URL provided.` |
+| Unknown host, non-matching path, unsupported scheme, malformed URL, IP literal or lookalike host | `Could not resolve site and book from URL: <url>` |
+| Site recognised but the URL carries no `book_id` (a chapter-only page, for example) | `The provided URL does not contain a valid book ID.` |
+| Resolved site/book ID cannot be a single path component (e.g. `..` or contains `/`) | The resolver treats it as unresolvable: `Could not resolve site and book from URL: <url>` |
+| `--site` given a URL, or `--site SITE` followed by a URL | `Unsupported site: '...'` or `Invalid input. (book_id='...')` |
+
+```bash
+# A book page
+novel-cli download "https://www.b520.cc/8_8187/"
+
+# A chapter page: the book ID from the URL downloads the whole book
+novel-cli download "https://www.hetushu.com/book/5763/4327466.html"
+
+# A mirror/alias domain of the same site
+novel-cli download "https://www.bqg6.xyz/8_8187/"
+
+# Machine-readable output: resolution hints go to stderr, stdout is one JSON line
+novel-cli download "https://www.qidian.com/book/1010868264/" --json --no-export
+```
+
+With `--json`, stdout is still the single line `{"site": ..., "books": [...]}`; hints such as `No --site provided; detecting site from URL...` and `Resolved URL to site '...' with book ID '...'.` go to stderr only.
 
 ---
 
@@ -790,7 +839,7 @@ Follow entries live in `watchlist.json` inside the application home directory (`
 ```bash
 novel-cli follow [-h] {add,remove,list,check} ...
 
-novel-cli follow add [-h] [--title TEXT] site book_id
+novel-cli follow add [-h] [--url URL] [--title TEXT] [--json] site book_id
 novel-cli follow remove [-h] site book_id
 novel-cli follow list [-h] [--json]
 novel-cli follow check [-h] [--all] [--download] [--json] [--wait]
@@ -801,11 +850,18 @@ novel-cli follow check [-h] [--all] [--download] [--json] [--wait]
 
 * `site`: site key (e.g. `b520`, `qidian`)
 * `book_id`: book ID
+* `--url URL` (add only): pass a book/chapter page URL directly; the site and book ID are resolved automatically. Mutually exclusive with the positional `site book_id` form (providing both or neither is a usage error, exit code `2`).
 * `--title TEXT` (add only): display title used when checking for new chapters. If omitted, `follow check` can only search by `book_id`, which is much less reliable; always provide a title.
+* `--json` (add only): print one compact single-line JSON document (`{"command","ok","site","book_id","title","created","updated_at"}`, or `{"command","ok","error"}` when writing fails) and exit; diagnostics still go to stderr.
+
+`--url` resolves the same way as the `download` URL mode (built-in extractors first, then rule sources' `hosts` + `resolve`; see "URL mode" above). A chapter link contributes only its book ID. A URL that cannot be resolved, an empty URL, positional arguments combined with `--url`, or neither form are all usage errors (exit code `2`) and never write the follow list.
 
 ```bash
 # Add a book to the follow list
 novel-cli follow add b520 8_8187 --title "Example Novel"
+
+# Or pass a book/chapter URL directly
+novel-cli follow add --url https://www.b520.cc/8_8187/ --title "Example Novel"
 
 # Adding an existing book updates it (recorded latest chapter is preserved)
 novel-cli follow add b520 8_8187 --title "Example Novel (renamed)"
@@ -1450,7 +1506,7 @@ novel-cli update --json
 | --- | --- | --- |
 | `0` | Success | The command completed; no search results or no new chapters is still success |
 | `1` | Runtime failure | Network/site error, login failure, unparsable configuration, incomplete download/export, any failed follow check, a follow `--wait` download that did not succeed, a required `doctor` check failing, a failed structural `sources list --check`, a failed removal in `storage --clean` / `clean`, a failed `storage backup` (including a post-write verification failure, which rolls back the whole set) / `restore`, any failed `music health` platform, any failed `music download` song, unmatched/malformed/download-failed entries in `batch`, a failed `update` check (also no asset for the platform, missing digest, or a failed download with `--yes`) |
-| `2` | Usage error | Missing/conflicting arguments (including argparse errors), an empty `--site`/`--start`/`--end` for `download` (a whitespace-only value counts as empty), `--json` with `--first`, `storage`'s `--json` with `--clean` (without `--dry-run`), `clean cache`/`clean book` `--json` without `--dry-run`, `storage --dry-run` without `--clean`, `storage restore` replacing an existing database without `--force`, targeting a path outside `raw_data_dir`, targeting through a symbolic link, or restoring a set into the backup directory, no URL/book ID, unsupported `config set-lang` language, `music` without a keyword or without `--pick`/`--yes` in a non-interactive shell, an unknown `music --platform`, `batch` without an input file or with a negative `--interval`, `follow check` `--json` with `--wait`, `clean --site` given a traversal value such as `..` or a path separator |
+| `2` | Usage error | Missing/conflicting arguments (including argparse errors), an empty `--site`/`--start`/`--end` for `download` (a whitespace-only value counts as empty), `--json` with `--first`, `storage`'s `--json` with `--clean` (without `--dry-run`), `clean cache`/`clean book` `--json` without `--dry-run`, `storage --dry-run` without `--clean`, `storage restore` replacing an existing database without `--force`, targeting a path outside `raw_data_dir`, targeting through a symbolic link, or restoring a set into the backup directory, no URL/book ID, unsupported `config set-lang` language, `music` without a keyword or without `--pick`/`--yes` in a non-interactive shell, an unknown `music --platform`, `batch` without an input file or with a negative `--interval`, `follow check` `--json` with `--wait`, `follow add` given both positional arguments and `--url` (or neither), an unresolvable URL or unsupported scheme for `download`, `clean --site` given a traversal value such as `..` or a path separator |
 
 The `update --check` exit code reports whether the **check** succeeded, not whether an update exists: finding one still returns `0`. `sources list --probe` never changes the exit code by itself — network unreachability only shows as `-` in the `Latency`/`HTTP` columns, and only a failed structural `--check` exits with `1`.
 
@@ -1475,6 +1531,7 @@ With `--json`:
 | `music download` | `--json` | Single-line JSON: `{"platform", "keyword", "out_dir", "level", "embed_lyric", "total", "ok", "skip", "fail", "lyrics_written", "results": [...]}`; each `results[]` entry has `id`, `name`, `artists`, `album`, `duration_s`, `vip`, `platform`, `sources`, plus `status` (`ok`/`skip`/`fail`) and the conditional `path`, `lyric_path`, `reason` |
 | `music platforms` | `--json` | `{platform key: display name}` object |
 | `music health` | `--json` | `{"keyword", "platforms": [{"platform", "ok", "elapsed_ms", "error"}], "failed"}`; field names match `GET /api/v1/music/health` |
+| `follow add` | `--json` | Compact single-line JSON: `{"command": "follow add", "ok": true, "site", "book_id", "title", "created", "updated_at"}`; on a write failure `ok` is `false` and an `error` field is included |
 | `follow list` | `--json` | Array with `site`, `book_id`, `title`, `last_chapter`, `updated_at` |
 | `follow check` | `--json` | `{"ok", "checked", "changed", "failed", "invalid", "books"}`; `books[]` has `site`, `book_id`, `title`, `status` (`new`/`up_to_date`/`not_found`/`error`), `latest`, `previous`, `error`, `command` (`command` is non-`null` only with `--download` and only for a book with a new chapter); strictly single-line, compact JSON; combining it with `--wait` is a usage error (`2`) |
 | `clean cache` | `--dry-run --json` | `{"dry_run", "command", "site", "book_id", "book_ids", "items", "paths", "files", "bytes"}`; `command` is `clean cache`, `book_id` is `null`, `book_ids` is `[]`; each `items[]` entry has `path`, `kind`, `files`, `bytes` |

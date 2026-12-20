@@ -43,6 +43,21 @@ A row of chips under the search box lists the terms that **really ran** (at most
 
 **Not exported**: recent searches are local runtime state and are not in the settings export whitelist; an import document containing `search_history` is rejected as an unknown field. Importing on another machine therefore neither brings search history along nor clears the history already on that machine.
 
+### Desktop download from a pasted link (Download from URL) {#desktop-url-download}
+
+The desktop app has two entry points that queue a book page link directly, and both call the bridge method `add_task_by_url(url)` (resolution is shared with the CLI / API through `book_url_resolver`, covering built-in extractors and rule sources' `hosts` + `resolve`):
+
+* **Download page top bar**: the input with placeholder "Paste a book page URL…" (`#url-dl`) and the "Download link" button (`#btn-url-dl`). Submit with `Enter` (ignored during IME composition) or by clicking the button; while a submission is in flight the button is disabled and shows a spinner, and repeated submissions are ignored.
+* **Search box**: pasting a link that starts with `http://` or `https://` into the search box and pressing `Enter` or clicking Search does not send it to the sites as a keyword; it goes straight to the same `add_task_by_url` flow. The check is `^https?://` (case-insensitive, surrounding whitespace ignored); a scheme-less `qidian.com/book/42`, `ftp://...`, `javascript:...`, `http:/example.com` or "book title http://x" still runs a normal keyword search. A successful submission from the search box does **not** clear the input and does not record a recent search.
+
+Behaviour:
+
+* On success a toast says "Added to the download queue", the download-page input is cleared (the search-box entry is not), the app switches to the Download page when needed and refreshes the task list. The bridge's `site` / `book_id` are the resolved values; the task title defaults to the book ID.
+* On failure the toast shows the localized reason returned by the bridge and the input keeps its text for editing.
+* Bridge validation: a blank input reports "Enter a book URL"; a non-`http://` / `https://` link reports "Only http:// and https:// URLs are supported"; a missing host, control characters, a backslash or a malformed URL reports "Enter a valid http:// or https:// URL"; more than 8192 characters reports "The book URL is too long"; an unrecognised page reports "Could not resolve the book URL"; a page with only a chapter ID reports "The URL does not contain a valid book ID".
+* The resolved site/book ID must again be a single path component, otherwise it is treated as unresolvable; a chapter page link queues the whole book by its book ID.
+* The search-box URL branch runs before filters are read and before any search starts, so it needs no valid filters and starts no keyword search or recent-search entry.
+
 ### Desktop Settings: Updates {#desktop-settings-updates}
 
 The **Settings → Updates** card has three switches and a check-now button:

@@ -122,9 +122,11 @@ data class TasksResponse(
 
 @Serializable
 data class AddTaskRequest(
-    val site: String,
-    val book_id: String,
+    val site: String = "",
+    val book_id: String = "",
     val title: String? = null,
+    /** Book page URL for the paste-a-link flow; the server resolves site/book_id. */
+    val url: String? = null,
 )
 
 @Serializable

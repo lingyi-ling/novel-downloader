@@ -551,7 +551,109 @@ curl -N -sS -H "Authorization: Bearer $TOKEN" -H "X-Request-ID: $RID" \
 }
 ```
 
-`title` 可省略，此时自动生成 `<site> (id = <book_id>)`。
+也可以直接提交书籍页面链接（`url`），服务端自动解析 `site` 与 `book_id`：
+
+```json
+{
+  "title": "斗破苍穹",
+  "url": "https://www.qidian.com/book/123456/"
+}
+```
+
+`title` 可省略，此时自动生成 `<site> (id = <book_id>)`。`url` 与
+`site`/`book_id` 只能二选一（同时提供返回 `422`）；`url` 仅接受
+`http`/`https`、长度不超过 8192，无法解析为书籍页面时返回 `422` 且不入队。
+
+### `POST /api/v1/tasks` 的 `url` 字段
+
+`POST /api/v1/tasks` 有两种等价的寻址方式，请求体必须**恰好使用一种**：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `title` | string \| null | 否 | 显示标题，最长 512 字符；空白折叠为 `null`。省略或为 `null` 时用解析后的身份生成 `<site> (id = <book_id>)`。 |
+| `url` | string \| null | 与 `site`+`book_id` 二选一 | 书籍页面链接；仅 `http` / `https`，最长 8192 字符；首尾空白与 BOM 会被去除，空白字符串等同于未提供。 |
+| `site` | string \| null | 未提供 `url` 时必填 | 站点键（如 `qidian`），最长 64 字符，只允许字母、数字、`_`、`-`、`.`。 |
+| `book_id` | string \| null | 未提供 `url` 时必填 | 书籍 ID，1–128 字符，不能包含路径分隔符、`:` 或其他 Windows 保留字符。 |
+
+规则：
+
+* **`url` 与 `site`/`book_id` 互斥**：同时提供 `url` 和 `site`（或 `book_id`）返回 `422`；`url` 模式下显式传 `null` 的 `site`/`book_id` 视为省略。
+* **`url` 为空字符串或纯空白**等同于未提供，请求回退到 `site` + `book_id` 模式（因此两者都没给时按缺少必填字段返回 `422`）。
+* `url` 由 `novel_downloader.infra.book_url_resolver` 解析，支持内置站点提取器（91 个提取器、115 个主机名）和规则书源的 `hosts` + `resolve`（见 [规则书源](./book-sources.md) 与 [规则 DSL 参考](./rule-dsl.md#resolve)）；内置提取器优先于规则书源。
+* 解析得到的 `site` / `book_id` 会再按 `site` / `book_id` 字段的规则校验，不能作为单个路径组件的值（如 `..`、含 `/`）同样返回 `422`。
+* 章节页链接只取其中的 `book_id`，入队的是整本书；没有 `book_id` 的页面（如只有章节 ID）返回 `422`。
+
+**响应**（两种模式相同，`200`）：
+
+```json
+{
+  "task_id": "3f2a9d4c1b6e4f8a9c0d1e2f3a4b5c6d",
+  "title": "qidian (id = 1234567890)",
+  "site": "qidian",
+  "book_id": "1234567890",
+  "status": "queued",
+  "chapters_done": 0,
+  "chapters_total": 0,
+  "progress": 0.0,
+  "error": null,
+  "exported_paths": {},
+  "created_at": 1717000000.0,
+  "finished_at": null,
+  "export_stage": null
+}
+```
+
+`site` 与 `book_id` 是**解析后**的值；响应字段与 `GET /api/v1/tasks` 的任务对象一致。重复提交同一本仍在排队或运行的书会返回已有任务（`TaskManager.add_task` 幂等）。
+
+```bash
+# 通过链接入队
+curl -s -X POST "$BASE/api/v1/tasks" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://www.qidian.com/book/1234567890/"}'
+
+# 同时指定标题
+curl -s -X POST "$BASE/api/v1/tasks" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"斗破苍穹","url":"https://www.qidian.com/book/1234567890/"}'
+```
+
+**错误码**（`POST /api/v1/tasks`）：
+
+| 状态码 | 场景 | `detail` |
+| --- | --- | --- |
+| `401` | 已配置 token，但请求缺少或携带了错误 token。 | `Invalid or missing API token...` |
+| `403` | 浏览器请求的 `Origin` 不是回环地址（未启用 `--cors` 时）。 | 固定的来源拒绝说明 |
+| `413` | 请求体超过 1 MiB。 | 固定说明 |
+| `415` | 携带请求体的 `Content-Type` 不是 JSON。 | 固定说明 |
+| `422` | 缺少 `url` 且缺少 `site`/`book_id`；`url` 与 `site`/`book_id` 同时提供；`url` scheme 不是 `http`/`https`、含控制字符、畸形或超过 8192 字符；`site`/`book_id` 不合法；`title` 超过 512 字符。 | `Request validation failed: ...`，并附 `errors[]` |
+| `422` | `url` 合法但无法解析为站点与书籍 ID（未知主机、路径不匹配、仿冒主机、IP 字面量、只有章节 ID 的页面、解析结果不能作为路径组件）。 | `Could not resolve site and book_id from url`（固定文本，不回显请求里的 URL） |
+| `429` | 超过按客户端 IP 的请求频率限制。 | 固定说明，响应带 `Retry-After` |
+| `500` | 服务端内部错误。 | `Internal server error` |
+
+校验失败的 `422` 响应结构：
+
+```json
+{
+  "detail": "Request validation failed: url: Value error, url scheme must be http or https",
+  "errors": [
+    {
+      "type": "value_error",
+      "loc": ["body", "url"],
+      "msg": "Value error, url scheme must be http or https"
+    }
+  ]
+}
+```
+
+无法解析的 `422` 不带 `errors`：
+
+```json
+{"detail": "Could not resolve site and book_id from url"}
+```
+
+内嵌引擎（桌面端 / Android 独立模式）的 `POST /api/v1/tasks` 接受相同的请求体与字段规则，错误响应同样是 `422` 加 `errors`；它不实现 token 校验，也不会返回 `401`。
 
 ### 分页
 

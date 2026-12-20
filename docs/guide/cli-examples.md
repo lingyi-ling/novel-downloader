@@ -115,6 +115,8 @@ novel-cli download [-h] [--site SITE] [--config CONFIG] [--start START] [--end E
 ```bash
 # 方式一: 直接通过 URL 启动下载
 novel-cli download https://www.hetushu.com/book/5763/index.html
+# 章节链接同样可用: 按 URL 中的书籍 ID 下载整本书 (章节页本身不会变成 --start)
+novel-cli download https://www.aaatxt.com/yuedu/123_456.html
 
 # 方式二: 指定站点 + 书籍 ID
 novel-cli download --site b520 8_8187
@@ -130,6 +132,52 @@ novel-cli download --no-export --site qidian 1010868264
 # 方式三: 从配置文件中读取 ID
 novel-cli download --site n23qb
 ```
+
+**URL 模式（粘贴书籍页面链接）**
+
+不传 `--site` 时，`download` 把唯一的位置参数当作书籍页面 URL，解析出 `(site, book_id)` 后按普通下载流程执行。`--site` 与 URL 不能混用：`--site https://...` 或 `--site b520 <URL>` 都是用法错误（退出码 `2`），URL 永远不会被当成站点键或书籍 ID。
+
+解析顺序与支持来源：
+
+1. **内置站点提取器**：`novel_downloader.infra.book_url_resolver` 按主机名注册的提取器（当前 91 个提取器、115 个主机名，覆盖支持站点及其镜像/别名域名，例如 `b520` 同时识别 `www.b520.cc`、`bqg6.xyz`、`www.b5200.org`）。
+2. **规则书源**：没有内置提取器的主机交给规则注册表。规则必须在顶层声明 `hosts`（主机名，加载时转小写）和 `resolve`（`book` / `chapter` 正则），见 [规则 DSL 参考](./rule-dsl.md#resolve)。主机命中但 `resolve` 缺失或不匹配路径时，解析仍然失败。
+3. **优先级**：同一主机已有内置提取器时，只调用内置提取器，不再查规则书源（即使内置提取器对该路径返回 `None` 也不会回退）。例如内置规则 `biquge5r` 的 `www.biquge5.com` 实际解析为内置站点 `biquge5`。
+
+解析前的 URL 归一化：
+
+* 去掉首尾空白与 BOM；超过 8192 字符直接判为无法解析。
+* scheme 大小写不敏感，只接受 `http` / `https`；`javascript:`、`data:`、`file:`、`ftp:` 等一律拒绝。省略 scheme 的输入（`www.b520.cc/8_8187/`）和协议相对链接（`//www.b520.cc/8_8187/`）在 CLI 中按 `http` 处理。
+* 主机转小写、去掉 `user:pass@` 与默认端口（`:80` / `:443`）、末尾根点，非 ASCII 主机做 IDNA 归一化；非默认端口保留且不匹配注册主机（`https://www.b520.cc:8443/...` 解析失败）。仿冒主机（如 `www.b520.cc.evil.example`）和 IP 字面量不会匹配。
+* 路径按浏览器习惯处理 `.` / `..`、重复斜杠与末尾 `;params`；`?query` 不参与路径正则，但仍保留给提取器读取查询参数（如 `uaa` 的 `?id=`）。
+* 书籍页与章节页链接都可用：章节链接只取其中的 `book_id` 下载整本书，**不会**自动变成 `--start` 范围；只下载部分章节请显式传 `--start` / `--end`。
+
+错误场景（均在启动下载前以退出码 `2` 结束）：
+
+| 场景 | 输出（英文界面） |
+| --- | --- |
+| 未给 `--site` 且没有位置参数 | `No book ID or URL provided. Pass a book URL, or use --site SITE [book_id ...].` |
+| 未给 `--site` 但给出多个 URL | `Expected exactly one URL argument when --site is omitted (got N).` |
+| URL 为空或仅空白 | `No URL provided.` |
+| 未知主机、路径不匹配、非法 scheme、畸形 URL、IP 字面量、仿冒主机 | `Could not resolve site and book from URL: <url>` |
+| 识别出站点但 URL 不含 `book_id`（例如只有章节 ID 的页面） | `The provided URL does not contain a valid book ID.` |
+| 解析出的站点/书籍 ID 不能作为单个路径组件（如 `..`、含 `/`） | 解析器按无法解析处理，输出 `Could not resolve site and book from URL: <url>` |
+| `--site` 传入 URL，或 `--site SITE` 后再传 URL | `Unsupported site: '...'` 或 `Invalid input. (book_id='...')` |
+
+```bash
+# 书籍页面
+novel-cli download "https://www.b520.cc/8_8187/"
+
+# 章节页面: 按 URL 中的书籍 ID 下载整本书
+novel-cli download "https://www.hetushu.com/book/5763/4327466.html"
+
+# 同一站点的镜像/别名域名
+novel-cli download "https://www.bqg6.xyz/8_8187/"
+
+# 机器可读输出: 解析提示在 stderr, stdout 只有一行 JSON
+novel-cli download "https://www.qidian.com/book/1010868264/" --json --no-export
+```
+
+`--json` 时 stdout 仍是单行 `{"site": ..., "books": [...]}`；`No --site provided; detecting site from URL...`、`Resolved URL to site '...' with book ID '...'.` 等提示只写到 stderr。
 
 ---
 
@@ -766,7 +814,7 @@ novel-cli music download "关键词" --yes --json | jq '.lyrics_written'
 ```bash
 novel-cli follow [-h] {add,remove,list,check} ...
 
-novel-cli follow add [-h] [--title TEXT] site book_id
+novel-cli follow add [-h] [--url URL] [--title TEXT] [--json] site book_id
 novel-cli follow remove [-h] site book_id
 novel-cli follow list [-h] [--json]
 novel-cli follow check [-h] [--all] [--download] [--json] [--wait]
@@ -777,11 +825,18 @@ novel-cli follow check [-h] [--all] [--download] [--json] [--wait]
 
 * `site`: 站点键 (如 `b520`, `qidian`)
 * `book_id`: 书籍 ID
+* `--url URL` (仅 `add`): 直接传入书籍/章节页面 URL, 自动解析站点与书籍 ID; 与位置参数 `site book_id` 互斥 (同时提供或都省略均为用法错误, 退出码 `2`)
 * `--title TEXT` (仅 `add`): 检查新章节时用于搜索的显示标题。省略时 `follow check` 只能拿 `book_id` 当关键字搜索, 命中率较低, 建议始终提供。
+* `--json` (仅 `add`): 输出单行紧凑 JSON (`{"command","ok","site","book_id","title","created","updated_at"}`, 写入失败时为 `{"command","ok","error"}`) 并退出; 诊断信息仍在 stderr。
+
+`--url` 的解析与 `download` 的 URL 模式相同（内置提取器优先，其次规则书源的 `hosts` + `resolve`，见上文「URL 模式」）；章节链接只取其中的书籍 ID 加入追更。解析失败、URL 为空、同时给出位置参数与 `--url`、或两者都没给，均以退出码 `2` 结束且不会写入追更文件。
 
 ```bash
 # 加入追更列表
 novel-cli follow add b520 8_8187 --title "示例小说"
+
+# 也可以直接传书籍/章节 URL
+novel-cli follow add --url https://www.b520.cc/8_8187/ --title "示例小说"
 
 # 重复 add 会更新已有条目 (不会清掉已记录的最新章节)
 novel-cli follow add b520 8_8187 --title "示例小说（修订名）"
@@ -1416,7 +1471,7 @@ novel-cli update --json
 | --- | --- | --- |
 | `0` | 成功 | 命令正常完成; 搜索无结果、追更无新章节也属于成功 |
 | `1` | 运行时失败 | 网络/站点错误、登录失败、配置无法解析、下载或导出未完成、任意追更检查失败、追更 `--wait` 有下载未成功完成、`doctor` 必需项失败、`sources list --check` 结构校验失败、`storage --clean`/`clean` 删除失败、`storage backup` (含写入后校验失败, 整组回滚)/`restore` 备份或恢复失败、`music health` 有平台失败、`music download` 有歌曲失败、`batch` 存在未匹配/格式错误/下载失败、`update` 检查失败 (以及 `--yes` 时无匹配资产、缺少摘要或下载失败) |
-| `2` | 用法错误 | 缺少或冲突的命令行参数 (含 argparse 的参数错误)、`download` 的 `--site`/`--start`/`--end` 传入空字符串 (仅含空白也算空)、`--json` 与 `--first` 同用、`storage` 的 `--json` 与 `--clean` 同用 (未加 `--dry-run`)、`clean cache`/`clean book` 的 `--json` 未与 `--dry-run` 同用、`storage --dry-run` 未与 `--clean` 同用、`storage restore` 覆盖已有数据库未加 `--force`、目标不在 `raw_data_dir` 内、目标经过符号链接、或把备份恢复到备份目录自身、未提供 URL/书籍 ID、`config set-lang` 传入不支持的语言、`music` 缺少关键字或非交互环境下未给 `--pick`/`--yes`、`music` 的 `--platform` 传入未知平台、`batch` 未提供输入文件或 `--interval` 为负、`follow check` 的 `--json` 与 `--wait` 同用、`clean --site` 传入 `..`/路径分隔符等越界值 |
+| `2` | 用法错误 | 缺少或冲突的命令行参数 (含 argparse 的参数错误)、`download` 的 `--site`/`--start`/`--end` 传入空字符串 (仅含空白也算空)、`--json` 与 `--first` 同用、`storage` 的 `--json` 与 `--clean` 同用 (未加 `--dry-run`)、`clean cache`/`clean book` 的 `--json` 未与 `--dry-run` 同用、`storage --dry-run` 未与 `--clean` 同用、`storage restore` 覆盖已有数据库未加 `--force`、目标不在 `raw_data_dir` 内、目标经过符号链接、或把备份恢复到备份目录自身、未提供 URL/书籍 ID、`config set-lang` 传入不支持的语言、`music` 缺少关键字或非交互环境下未给 `--pick`/`--yes`、`music` 的 `--platform` 传入未知平台、`batch` 未提供输入文件或 `--interval` 为负、`follow check` 的 `--json` 与 `--wait` 同用、`follow add` 同时传入位置参数与 `--url` (或两者都未提供)、`download` 的 URL 无法解析/包含非法 scheme、`clean --site` 传入 `..`/路径分隔符等越界值 |
 
 `update --check` 的退出码表示**检查**是否成功, 而不是是否有新版本: 发现有更新仍返回 `0`。`sources list --probe` 本身不改变退出码——网络不可达只在 `Latency`/`HTTP` 列显示为 `-`, 只有 `--check` 的结构校验失败才会以 `1` 退出。
 
@@ -1441,6 +1496,7 @@ novel-cli update --json
 | `music download` | `--json` | 单行 JSON: `{"platform", "keyword", "out_dir", "level", "embed_lyric", "total", "ok", "skip", "fail", "lyrics_written", "results": [...]}`; `results[]` 含 `id`、`name`、`artists`、`album`、`duration_s`、`vip`、`platform`、`sources`, 并按结果追加 `status` (`ok`/`skip`/`fail`)、`path`、`lyric_path`、`reason` (后三者按条件出现) |
 | `music platforms` | `--json` | `{平台 key: 显示名}` 对象 |
 | `music health` | `--json` | `{"keyword", "platforms": [{"platform", "ok", "elapsed_ms", "error"}], "failed"}`; 字段名与 `GET /api/v1/music/health` 一致 |
+| `follow add` | `--json` | 单行紧凑 JSON: `{"command": "follow add", "ok": true, "site", "book_id", "title", "created", "updated_at"}`; 写入失败时 `ok` 为 `false` 并含 `error` |
 | `follow list` | `--json` | 数组, 每项含 `site`、`book_id`、`title`、`last_chapter`、`updated_at` |
 | `follow check` | `--json` | `{"ok", "checked", "changed", "failed", "invalid", "books"}`; `books[]` 含 `site`、`book_id`、`title`、`status` (`new`/`up_to_date`/`not_found`/`error`)、`latest`、`previous`、`error`、`command` (`command` 仅在 `--download` 且该书有更新时非 `null`); 单行紧凑 JSON; 与 `--wait` 同用是用法错误 (`2`) |
 | `clean cache` | `--dry-run --json` | `{"dry_run", "command", "site", "book_id", "book_ids", "items", "paths", "files", "bytes"}`; `command` 为 `clean cache`, `book_id` 为 `null`、`book_ids` 为 `[]`; `items[]` 含 `path`、`kind`、`files`、`bytes` |

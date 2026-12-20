@@ -177,6 +177,9 @@ _RELEASES_API = (
 _RELEASES_PAGE = "https://github.com/lingyi-ling/novel-downloader/releases/latest"
 #: Longest external URL the desktop shell will hand to the OS browser.
 _MAX_EXTERNAL_URL_LENGTH = 2048
+#: Longest pasted book page URL accepted by the desktop URL download entry.
+#: Matches the resolver's own cap (``book_url_resolver._MAX_URL_LENGTH``).
+_MAX_BOOK_URL_LENGTH = 8192
 #: Minimum interval between update checks (24 hours).
 _UPDATE_CHECK_INTERVAL = 24 * 3600.0
 #: Network timeout for an update check, in seconds.  Mirrors
@@ -1293,6 +1296,20 @@ def _i18n_catalog() -> dict[str, str]:
         ),
         "Queued: {title}": t("Queued: {title}"),
         # download page
+        "Book URL": t("Book URL"),
+        "Download from URL": t("Download from URL"),
+        "Enter a book URL": t("Enter a book URL"),
+        "Could not resolve the book URL": t("Could not resolve the book URL"),
+        "The URL does not contain a valid book ID": t(
+            "The URL does not contain a valid book ID"
+        ),
+        "The book URL is too long": t("The book URL is too long"),
+        "Enter a valid http:// or https:// URL": t(
+            "Enter a valid http:// or https:// URL"
+        ),
+        "Only http:// and https:// URLs are supported": t(
+            "Only http:// and https:// URLs are supported"
+        ),
         "Active": t("Active"),
         # The third bucket holds completed *and* failed/cancelled tasks, so it
         # cannot be labelled "Completed".
@@ -1407,6 +1424,10 @@ def _i18n_catalog() -> dict[str, str]:
         ),
         # dialogs
         "Site and book ID are required": t("Site and book ID are required"),
+        # download by pasted book URL
+        "Paste a book page URL…": t("Paste a book page URL…"),
+        "Download link": t("Download link"),
+        "Added to the download queue": t("Added to the download queue"),
     }
 
 
@@ -2110,6 +2131,28 @@ def _safe_release_url(url: Any) -> str:
     A rejected value falls back to the project's fixed releases page.
     """
     return _safe_external_url(url, schemes=("https",)) or _RELEASES_PAGE
+
+
+def _resolve_book_target(url: str) -> Any:
+    """
+    Resolve a book page URL through :mod:`novel_downloader.infra.book_url_resolver`.
+
+    ``resolve_book_target`` is preferred when the resolver package exposes it;
+    otherwise the long-standing :func:`resolve_book_url` is used.
+    """
+    from novel_downloader.infra import book_url_resolver
+
+    resolver: Callable[[str], Any] = (
+        getattr(book_url_resolver, "resolve_book_target", None)
+        or book_url_resolver.resolve_book_url
+    )
+    return resolver(url)
+
+
+def _resolved_field(info: object, key: str) -> str:
+    """Read one string field from a resolver result (mapping or object)."""
+    value = info.get(key) if isinstance(info, Mapping) else getattr(info, key, None)
+    return str(value).strip() if value is not None else ""
 
 
 def _is_https_asset_url(url: str) -> bool:
@@ -6456,6 +6499,67 @@ class ApiBridge:
             logger.exception("Failed to queue %s/%s", norm_site, norm_id)
             return {"ok": False, "error": format_error(exc)}
         return {"ok": True, "task_id": str(getattr(task, "task_id", ""))}
+
+    def add_task_by_url(self, url: str, title: str = "") -> dict[str, Any]:
+        """
+        Resolve a pasted book page URL and queue it for download.
+
+        Only absolute ``http://``/``https://`` URLs with a host are accepted.
+        The URL is resolved through
+        :mod:`novel_downloader.infra.book_url_resolver`; a recognised book page
+        is queued via :meth:`add_task`, so the reply also carries the resolved
+        ``site`` and ``book_id``.
+
+        :return: ``{"ok": True, "task_id", "site", "book_id"}`` on success;
+            ``{"ok": False, "error"}`` with a translated, user-readable reason
+            when the input is empty, malformed, unsupported or resolves to a
+            chapter/non-book page without a book id.
+        """
+        if not isinstance(url, str):
+            return {"ok": False, "error": t("Enter a book URL")}
+        raw = url.strip().lstrip("\ufeff").strip()
+        if not raw:
+            return {"ok": False, "error": t("Enter a book URL")}
+        if len(raw) > _MAX_BOOK_URL_LENGTH:
+            return {"ok": False, "error": t("The book URL is too long")}
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in raw):
+            return {"ok": False, "error": t("Enter a valid http:// or https:// URL")}
+        if "\\" in raw:
+            return {"ok": False, "error": t("Enter a valid http:// or https:// URL")}
+        try:
+            parsed = urlsplit(raw)
+        except ValueError:
+            return {"ok": False, "error": t("Enter a valid http:// or https:// URL")}
+        scheme = parsed.scheme.lower()
+        if scheme not in ("http", "https"):
+            return {
+                "ok": False,
+                "error": t("Only http:// and https:// URLs are supported"),
+            }
+        if not parsed.netloc or not parsed.hostname:
+            return {"ok": False, "error": t("Enter a valid http:// or https:// URL")}
+
+        try:
+            info = _resolve_book_target(raw)
+        except Exception:  # noqa: BLE001 - a bad URL must not escape the bridge
+            logger.debug("Book URL resolution failed", exc_info=True)
+            info = None
+        if not info:
+            return {"ok": False, "error": t("Could not resolve the book URL")}
+        site = _resolved_field(info, "site_key")
+        book_id = _resolved_field(info, "book_id")
+        if not site:
+            return {"ok": False, "error": t("Could not resolve the book URL")}
+        if not book_id:
+            return {
+                "ok": False,
+                "error": t("The URL does not contain a valid book ID"),
+            }
+
+        result = self.add_task(site, book_id, title)
+        if not result.get("ok"):
+            return result
+        return {**result, "site": site, "book_id": book_id}
 
     def get_tasks(self) -> dict[str, list[dict[str, Any]]]:
         """Snapshot the queue, bucketed for the front end."""

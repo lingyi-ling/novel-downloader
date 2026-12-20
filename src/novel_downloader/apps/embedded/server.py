@@ -217,6 +217,9 @@ _MAX_LOGIN_FIELDS = 50
 _MAX_LOGIN_FIELD_NAME_LENGTH = 64
 _MAX_LOGIN_VALUE_LENGTH = 65_536
 
+#: Mirrors ``schemas.MAX_TASK_URL_LENGTH``.
+_MAX_TASK_URL_LENGTH = 8192
+
 #: C0 control characters plus DEL: legitimate names/ids/URLs never contain
 #: them, and they enable log/header injection (mirrors ``schemas``).
 _CONTROL_CHARS = re.compile(r"[\x00-\x1F\x7F]")
@@ -345,6 +348,7 @@ _SEARCH_SORT_KEYS = (
 # into the embedded runtime), so the strings are duplicated here; the tests
 # pin them against the originals so a wording change cannot drift.
 _MSG_TASK_NOT_FOUND = "Task not found: {task_id}"
+_MSG_TASK_URL_UNRESOLVED = "Could not resolve site and book_id from url"
 _MSG_LOGIN_REQUEST_NOT_FOUND = "Login request not found: {req_id}"
 _MSG_LOGIN_REQUEST_ALREADY_COMPLETED = "Login request already completed: {req_id}"
 _MSG_BOOK_NOT_IN_WATCHLIST = "Book not in watchlist: {site}/{book_id}"
@@ -637,6 +641,107 @@ def _book_id_field(body: dict[str, Any]) -> tuple[str | None, dict[str, Any] | N
     if error is not None or book_id is None:
         return book_id, error
     return _book_id_value(book_id)
+
+
+def _task_url_field(
+    body: dict[str, Any], entries: list[dict[str, Any]]
+) -> tuple[str | None, bool]:
+    """
+    Validate the optional ``url`` field like ``schemas.TaskUrl``.
+
+    :return: ``(url, url_mode)``. ``url_mode`` is ``True`` when a non-blank
+        URL was supplied; a blank string is treated as absent (matching the
+        REST schema's normalization to ``None``), and an invalid URL still
+        selects the URL mode so the ``site``/``book_id`` conflict is reported
+        alongside its own error.
+    """
+    raw, error = _typed_string(body, "url")
+    if error is not None:
+        entries.append(error)
+        return None, True
+    if raw is None:
+        return None, False
+    if _has_surrogate(raw):
+        # Pydantic rejects an unpaired surrogate while parsing the constrained
+        # ``str | None`` field, before the ``AfterValidator`` runs, so REST
+        # reports ``string_unicode`` rather than the validator's value error.
+        entries.append(
+            _err(
+                "url",
+                "Input should be a valid string, unable to parse raw data "
+                "as a unicode string",
+                "string_unicode",
+            )
+        )
+        return None, True
+    if len(raw) > _MAX_TASK_URL_LENGTH:
+        entries.append(
+            _err(
+                "url",
+                f"String should have at most {_MAX_TASK_URL_LENGTH} characters",
+                "string_too_long",
+            )
+        )
+        return None, True
+    if _CONTROL_CHARS.search(raw):
+        entries.append(_value_error("url", "url must not contain control characters"))
+        return None, True
+    cleaned = raw.strip().lstrip("\ufeff").strip()
+    if not cleaned:
+        return None, False
+    try:
+        parsed = urlsplit(cleaned)
+    except ValueError:
+        entries.append(_value_error("url", "url must be a valid http or https URL"))
+        return None, True
+    if parsed.scheme.lower() not in {"http", "https"}:
+        entries.append(_value_error("url", "url scheme must be http or https"))
+        return None, True
+    if not parsed.netloc or not parsed.hostname:
+        entries.append(_value_error("url", "url must be a valid http or https URL"))
+        return None, True
+    return cleaned, True
+
+
+def _resolve_task_url(url: str) -> tuple[str, str] | None:
+    """Resolve a book page URL through the shared resolver, or return ``None``."""
+    try:
+        from novel_downloader.infra import book_url_resolver
+    except Exception:  # pragma: no cover - package always present
+        return None
+    resolver = getattr(book_url_resolver, "resolve_book_target", None)
+    if resolver is None:
+        resolver = book_url_resolver.resolve_book_url
+    try:
+        info = resolver(url)
+    except Exception:  # noqa: BLE001 - malformed input is a client error
+        logger.debug("Book URL resolution failed", exc_info=True)
+        return None
+    if not info:
+        return None
+    raw_site = (
+        info.get("site_key")
+        if isinstance(info, dict)
+        else getattr(info, "site_key", None)
+    )
+    raw_book_id = (
+        info.get("book_id")
+        if isinstance(info, dict)
+        else getattr(info, "book_id", None)
+    )
+    if raw_book_id is None:
+        return None
+    site, site_err = _site_value(str(raw_site or ""))
+    book_id, book_err = _book_id_value(str(raw_book_id))
+    if site_err is not None or book_err is not None or site is None or book_id is None:
+        return None
+    # Mirror the REST route's ``validate_site_key``/``validate_book_id`` path
+    # checks (Windows device names, trailing dots) on resolved values too.
+    from novel_downloader.infra.paths import is_safe_path_component
+
+    if not is_safe_path_component(site) or not is_safe_path_component(book_id):
+        return None
+    return site, book_id
 
 
 #: Error wording for the lax numeric coercions below (pydantic's own text).
@@ -1561,12 +1666,33 @@ def _handle_tasks_post(
 
     entries: list[dict[str, Any]] = []
     title = _title_field(body, entries)
-    site = _site_field(body, entries)
-    book_id, book_id_err = _book_id_field(body)
-    if book_id_err is not None:
-        entries.append(book_id_err)
+    url, url_mode = _task_url_field(body, entries)
+
+    site: str | None = None
+    book_id: str | None = None
+    if url_mode:
+        if body.get("site") is not None:
+            entries.append(
+                _value_error("site", "site and book_id must not be combined with url")
+            )
+        if body.get("book_id") is not None:
+            entries.append(
+                _value_error("book_id", "book_id must not be combined with url")
+            )
+    else:
+        site = _site_field(body, entries)
+        book_id, book_id_err = _book_id_field(body)
+        if book_id_err is not None:
+            entries.append(book_id_err)
     if entries:
         raise _validation_error(entries)
+
+    if url_mode:
+        assert url is not None
+        resolved = _resolve_task_url(url)
+        if resolved is None:
+            raise _ApiError(422, _MSG_TASK_URL_UNRESOLVED)
+        site, book_id = resolved
     assert site is not None and book_id is not None
 
     resolved_title = title or f"{site} (id = {book_id})"

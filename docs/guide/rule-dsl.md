@@ -567,6 +567,29 @@ JSON 解码后是 `regex_replace(input, '\\d+', '#')`, mini-js 再把 `\\` 解�
 
 `chapter` 优先于 `book` 匹配; 两个都留空时, 该规则的 `hosts` 命中也不会解析出站内 ID。
 
+`resolve` 是规则书源参与 `novel-cli download <URL>`、`follow add --url`、`POST /api/v1/tasks` 的 `url` 字段和桌面/Android「粘贴链接下载」的唯一入口：
+
+* **匹配对象**：规范化后的 URL path（不含 `?query`；`.` / `..`、重复斜杠、末尾 `;params` 已按浏览器规则处理）；正则是 Python `re.search` 语义，不要求匹配整条路径，需要锚定时自己写 `^` / `$`。
+* **捕获组**：`book` 用第 1 个捕获组作为 `book_id`；`chapter` 用第 1、2 个捕获组依次作为 `book_id`、`chapter_id`。没有任何捕获组时 `book_id` 为 `null`，调用方会以「不含有效书籍 ID」拒绝该链接。
+* **主机匹配**：`hosts` 中的主机名（加载时转小写）与 URL 的规范化主机（小写、去端口与 userinfo、IDNA）**精确相等**，不做后缀匹配；`www.example.com` 不会匹配 `example.com` 或 `www.example.com.evil.test`，需要两者时都写进 `hosts`。
+* **优先级**：`book_url_resolver` 先查内置站点提取器，只要主机名已注册就只调用该提取器，不再查规则书源（提取器返回 `None` 也不回退）。因此规则 `hosts` 若与内置站点同名（例如 `www.biquge5.com`），内置提取器仍然生效；要接管该主机目前只能换用未被内置提取器占用的主机名。
+* **解析结果校验**：`site_key`、`book_id`、`chapter_id` 必须是单个安全路径组件（非空、无 `..`、无路径分隔符/控制字符，也不是 Windows 保留名），否则整条解析按失败处理（返回 `None` / API 的 `422`）。
+* **章节链接**：`chapter` 命中的链接会同时给出 `book_id` 与 `chapter_id`，但 `download` / `follow add --url` / API / 桌面只使用 `book_id` 下载整本书；`chapter_id` 当前不会转成 `--start`。
+* **与 `search.book_id_regex` 的区别**：`book_id_regex` 只用于搜索结果的 `book_url` 提取书籍 ID，回退是路径最后一段；它不参与 URL 解析。`resolve` 只用于「把用户粘贴的链接解析成站内 ID」，不参与搜索。
+* 规则解析失败（JSON 语法错误、未知键、非法正则）在加载时被跳过并记警告；该主机随后按「无法解析」处理。
+
+示例（`biquge5r.json` 的内置写法）：
+
+```text
+"hosts": ["www.biquge5.com"],
+"resolve": {
+  "book": "^/([\\d_]+)/?$",
+  "chapter": "^/([\\d_]+)/(\\d+)\\.html$"
+}
+```
+
+对应效果：`https://www.biquge5.com/9_9194/` → `book_id=9_9194`；`https://www.biquge5.com/9_9194/737908.html` → `book_id=9_9194, chapter_id=737908`。注意内置提取器优先，这两个链接实际由内置 `biquge5` 提取器解析；规则写法只对没有内置提取器的主机生效。
+
 ---
 
 ### 模板变量

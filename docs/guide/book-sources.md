@@ -100,6 +100,18 @@ JSON 本身没有注释语法。约定**以 `_` 开头的键** (如 `_comment`) 
 
 站点若整体走 AJAX/JSON 接口, 在顶层写 `"format": "json"` 即可, 无需给 `search` / `book` / `chapter` 逐段重复声明 (逐段声明会覆盖顶层值)。
 
+#### URL 解析：`hosts` + `resolve`（粘贴链接下载）
+
+规则书源可以像内置站点一样支持「粘贴书籍页面链接直接下载」：`novel-cli download <URL>`、`novel-cli follow add --url`、`POST /api/v1/tasks` 的 `url` 字段以及桌面/Android 的「粘贴链接下载」都会调用 `book_url_resolver`，内置提取器未命中的主机再交给规则注册表。
+
+* `hosts`：要接管的**精确主机名**（加载时转小写，不做后缀匹配；`www.example.com` 与 `example.com` 需要同时写）。
+* `resolve.book` / `resolve.chapter`：从规范化后的 URL path 提取 `book_id`（以及章节链接的 `chapter_id`）的 Python 正则，第 1 个捕获组为 `book_id`，`chapter` 的第 2 个捕获组为 `chapter_id`；`chapter` 优先于 `book`。
+* 内置提取器优先：`hosts` 与已有内置站点同名时，只调用内置提取器，不会再查规则书源。
+* `search.book_id_regex` 只用于从搜索结果链接提取书籍 ID，与 URL 解析无关。
+* 章节链接只取 `book_id` 下载整本书，不会自动变成 `--start`。
+
+完整字段语义、匹配规则与示例见 [规则 DSL 参考 § `resolve`](./rule-dsl.md#resolve)。
+
 ---
 
 ### search: 搜索

@@ -100,6 +100,18 @@ At least one of `book` and `chapter` must be provided.
 
 If the whole site uses AJAX/JSON endpoints, set `"format": "json"` at the top level instead of repeating it in `search` / `book` / `chapter` (a section-level value overrides the top-level one).
 
+#### URL resolution: `hosts` + `resolve` (paste a link to download)
+
+A rule source can support "paste a book page link and download" just like a built-in site: `novel-cli download <URL>`, `novel-cli follow add --url`, the `url` field of `POST /api/v1/tasks`, and the desktop/Android paste-a-link flows all call `book_url_resolver`; hosts without a built-in extractor fall through to the rule registry.
+
+* `hosts`: the **exact host names** to claim (lower-cased on load; no suffix matching — list both `www.example.com` and `example.com` when you need both).
+* `resolve.book` / `resolve.chapter`: Python regexes extracting `book_id` (and `chapter_id` for a chapter link) from the normalised URL path; capture group 1 is `book_id` and group 2 of `chapter` is `chapter_id`; `chapter` is tried before `book`.
+* Built-in extractors win: if `hosts` names a host already claimed by a built-in site, only the built-in extractor runs and rule sources are not consulted.
+* `search.book_id_regex` only extracts a book ID from a search result link; it has nothing to do with URL resolution.
+* A chapter link contributes only its `book_id` and downloads the whole book; it does not become an implicit `--start`.
+
+See [Rule DSL Reference § `resolve`](./rule-dsl.md#resolve-link-resolution) for the full field semantics, matching rules and an example.
+
 ---
 
 ### search: Search

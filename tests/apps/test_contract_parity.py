@@ -56,6 +56,7 @@ from novel_downloader.apps.api import routes as api_routes
 from novel_downloader.apps.api.constants import (
     MSG_MUSIC_JOB_NOT_FOUND,
     MSG_MUSIC_UNAVAILABLE,
+    MSG_TASK_URL_UNRESOLVED,
 )
 from novel_downloader.apps.core.models import DownloadTask, Status
 from novel_downloader.apps.core.task_manager import manager
@@ -216,9 +217,10 @@ def test_api_only_routes_are_exactly_the_documented_gap() -> None:
 
 
 def test_embedded_error_constants_pin_the_rest_wording() -> None:
-    """The mirrored music-job wording cannot drift from the API constant."""
+    """The mirrored wording cannot drift from the API constants."""
     assert eserver._MSG_MUSIC_JOB_NOT_FOUND == MSG_MUSIC_JOB_NOT_FOUND
     assert eserver._MSG_MUSIC_UNAVAILABLE == MSG_MUSIC_UNAVAILABLE
+    assert eserver._MSG_TASK_URL_UNRESOLVED == MSG_TASK_URL_UNRESOLVED
 
 
 # ---------------------------------------------------------------------------

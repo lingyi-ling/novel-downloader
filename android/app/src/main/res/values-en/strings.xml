@@ -146,6 +146,18 @@
     <string name="tasks_detail_expanded">Details shown</string>
     <string name="tasks_detail_collapsed">Details hidden</string>
 
+    <string name="url_download_add">Add book</string>
+    <string name="url_download_dialog_title">Paste book link</string>
+    <string name="url_download_dialog_hint">Paste a book page link to detect the site and add it to the download queue.</string>
+    <string name="url_download_hint">Book page URL</string>
+    <string name="url_download_paste">Paste link</string>
+    <string name="url_download_submitting">Adding…</string>
+    <string name="url_download_added">Added to the download queue</string>
+    <string name="url_download_error_empty">Paste a book page link</string>
+    <string name="url_download_error_scheme">Only http:// and https:// links are supported</string>
+    <string name="url_download_error_invalid">Invalid link</string>
+    <string name="url_download_error_too_long">Link is too long (at most %1$d characters)</string>
+
     <string name="history_files">%1$d files</string>
     <string name="history_download_named">Download %1$s</string>
     <string name="history_download_started">Downloading %1$s</string>

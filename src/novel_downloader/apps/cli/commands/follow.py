@@ -8,6 +8,7 @@ Watch a list of books and check whether new chapters have been published.
 Subcommands::
 
     add SITE BOOK_ID [--title T]   follow a book
+    add --url URL [--title T]      follow a book resolved from its page URL
     remove SITE BOOK_ID            stop following a book
     list [--json]                  show the follow list
     check [--all] [--download]     search the sites for newer chapters
@@ -424,29 +425,135 @@ class FollowAddCmd(Command):
 
     @classmethod
     def add_arguments(cls, parser: ArgumentParser) -> None:
-        parser.add_argument("site", help=t("Source site key"))
-        parser.add_argument("book_id", help=t("Book ID"))
+        parser.add_argument("site", nargs="?", help=t("Source site key"))
+        parser.add_argument("book_id", nargs="?", help=t("Book ID"))
+        parser.add_argument(
+            "--url",
+            metavar="URL",
+            help=t("Book page URL (resolved to site and book ID)."),
+        )
         parser.add_argument(
             "--title",
             metavar="TEXT",
             help=t("Display title used when checking for new chapters."),
         )
+        parser.add_argument(
+            "--json",
+            dest="as_json",
+            action="store_true",
+            help=t("Print machine-readable JSON on stdout and exit."),
+        )
 
     @classmethod
-    def run(cls, args: Namespace) -> None:
+    def _target_from_args(cls, args: Namespace) -> tuple[str, str]:
+        """
+        Resolve ``(site, book_id)`` from positional arguments or ``--url``.
+
+        ``--url`` and the positional pair are mutually exclusive; the resolved
+        values are validated as single path components because they become the
+        directory names used by downloads and ``follow check``.
+        """
+        raw_url = getattr(args, "url", None)
+        site_arg = getattr(args, "site", None)
+        book_id_arg = getattr(args, "book_id", None)
+
+        if raw_url is not None:
+            if site_arg is not None or book_id_arg is not None:
+                fail(
+                    t("Pass either SITE BOOK_ID or --url URL, not both."),
+                    EXIT_USAGE,
+                )
+            url = str(raw_url).strip()
+            if not url:
+                fail(t("No URL provided."), EXIT_USAGE)
+
+            from novel_downloader.infra.book_url_resolver import resolve_book_url
+
+            try:
+                resolved = resolve_book_url(url)
+            except Exception:  # noqa: BLE001 - malformed input is a usage error
+                resolved = None
+            if not resolved:
+                fail(
+                    t("Could not resolve site and book from URL: {url}").format(
+                        url=url
+                    ),
+                    EXIT_USAGE,
+                )
+
+            raw_site = str(resolved.get("site_key") or "").strip()
+            raw_book_id = resolved.get("book_id")
+            resolved_book_id = (
+                str(raw_book_id).strip() if raw_book_id is not None else ""
+            )
+            if not resolved_book_id:
+                fail(
+                    t("The provided URL does not contain a valid book ID."),
+                    EXIT_USAGE,
+                )
+            return (
+                require_safe_site(raw_site),
+                require_safe_book_id(resolved_book_id),
+            )
+
+        if site_arg is None or book_id_arg is None:
+            fail(
+                t("SITE and BOOK_ID are required when --url is not used."),
+                EXIT_USAGE,
+            )
+
         # The same two values end up in the printed ``download`` hint and in
         # the raw-data layout once the book is downloaded, so reject values
         # that cannot be used as one path component (``..``, separators, an
         # empty id) with a usage error instead of producing an unusable entry.
-        site = require_safe_site(str(args.site))
-        book_id = require_safe_book_id(str(args.book_id))
+        return (
+            require_safe_site(str(site_arg)),
+            require_safe_book_id(str(book_id_arg)),
+        )
+
+    @classmethod
+    def run(cls, args: Namespace) -> None:
+        as_json = bool(getattr(args, "as_json", False))
+        site, book_id = cls._target_from_args(args)
 
         store = _make_store()
         _reject_unreadable_watchlist(store)
         try:
             entry, created = store.add(site, book_id, title=args.title)
         except OSError as exc:
+            if as_json:
+                ui.emit(
+                    json.dumps(
+                        {
+                            "command": "follow add",
+                            "ok": False,
+                            "error": str(exc),
+                        },
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    )
+                )
+                raise SystemExit(EXIT_FAILURE) from exc
             fail(t("Could not write {path}: {err}").format(path=store.path, err=exc))
+
+        if as_json:
+            ui.emit(
+                json.dumps(
+                    {
+                        "command": "follow add",
+                        "ok": True,
+                        "site": entry.site,
+                        "book_id": entry.book_id,
+                        "title": entry.title,
+                        "created": created,
+                        "updated_at": entry.updated_at,
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            )
+            return
+
         message = (
             t("Added to the follow list: {site}/{book_id}")
             if created

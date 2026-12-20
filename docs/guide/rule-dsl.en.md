@@ -536,6 +536,29 @@ The result link uses the **final response URL**; metadata prefers `book.fields` 
 
 `chapter` is matched before `book`; when both are empty, a link matching the rule's `hosts` still does not resolve to an in-site ID.
 
+`resolve` is the only way a rule source takes part in `novel-cli download <URL>`, `follow add --url`, the `url` field of `POST /api/v1/tasks`, and the desktop/Android "paste a link to download" flows:
+
+* **What it matches**: the normalised URL path (without `?query`; `.` / `..`, repeated slashes and trailing `;params` are already handled like a browser). The regex uses Python `re.search` semantics, so it need not cover the whole path; add `^` / `$` yourself when you want an anchored match.
+* **Capture groups**: `book` uses the first capture group as `book_id`; `chapter` uses groups 1 and 2 as `book_id` and `chapter_id`. With no capture group, `book_id` is `null` and callers reject the link as having no valid book ID.
+* **Host matching**: each name in `hosts` (lower-cased on load) must **exactly equal** the URL's canonical host (lower-cased, port and userinfo stripped, IDNA-normalised). There is no suffix matching: `www.example.com` does not match `example.com` or `www.example.com.evil.test`; list both when you need both.
+* **Precedence**: `book_url_resolver` checks the built-in site extractors first; when the host is registered there, only that extractor runs and rule sources are not consulted (a `None` from the extractor does not fall back). A rule whose `hosts` names a built-in site host (for example `www.biquge5.com`) therefore does not take over that host; use a host name not already claimed by a built-in extractor.
+* **Result validation**: `site_key`, `book_id` and `chapter_id` must each be a single safe path component (non-empty, no `..`, no path separators or control characters, not a Windows-reserved name); otherwise the whole resolution fails (`None` from the resolver, `422` from the API).
+* **Chapter links**: a link matching `chapter` yields both `book_id` and `chapter_id`, but `download`, `follow add --url`, the API and the desktop use only `book_id` and download the whole book; `chapter_id` is not turned into `--start` today.
+* **Versus `search.book_id_regex`**: `book_id_regex` only extracts a book ID from a search result's `book_url` (falling back to the last path segment) and never participates in URL resolution. `resolve` only maps a pasted link to in-site IDs and never participates in search.
+* A rule that fails validation (JSON syntax, unknown key, invalid regex) is skipped with a warning at load time; its hosts then resolve as unknown.
+
+Example (the built-in `biquge5r.json` form):
+
+```text
+"hosts": ["www.biquge5.com"],
+"resolve": {
+  "book": "^/([\\d_]+)/?$",
+  "chapter": "^/([\\d_]+)/(\\d+)\\.html$"
+}
+```
+
+Effect: `https://www.biquge5.com/9_9194/` → `book_id=9_9194`; `https://www.biquge5.com/9_9194/737908.html` → `book_id=9_9194, chapter_id=737908`. Note that the built-in extractor wins here, so both links are actually resolved by the built-in `biquge5` extractor; the rule form only takes effect for hosts with no built-in extractor.
+
 ---
 
 ### Template variables
