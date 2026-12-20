@@ -1,6 +1,6 @@
 # Website deployment
 
-The BookTone website is the plain static site under `website/`: no build step, no package manager. It is served by nginx from `/var/www/noveldl` on the server, at <http://150.158.156.47/noveldl/>. The deployment script `scripts/deploy_site.py` only syncs files; it **never modifies the nginx configuration**.
+The BookTone website is the plain static site under `website/`: no build step, no package manager. It is served by nginx from `/var/www/noveldl` on the server, at <https://noveldl.acombcom.cn/>. The deployment script `scripts/deploy_site.py` only syncs files; it **never modifies the nginx configuration**.
 
 ## Deployment manifest
 
@@ -44,16 +44,16 @@ Authentication prefers an SSH key/agent; only when no key is available does it r
 Uploading `404.html` only means the file exists at `/var/www/noveldl/404.html` on the server. When a path does not exist, nginx returns its own built-in 404 page by default and **does not automatically read a file of the same name from the docroot**. The error page must be named explicitly in the server-side nginx configuration, for example inside the site's `server` block:
 
 ```nginx
-error_page 404 /noveldl/404.html;
+error_page 404 /404.html;
 
-location = /noveldl/404.html {
+location = /404.html {
     internal;
 }
 ```
 
-- The second argument to `error_page` is a **URI**, not a filesystem path; the site is mounted under the `/noveldl/` prefix, so it must be `/noveldl/404.html`.
-- `location = /noveldl/404.html { internal; }` reserves that URI for nginx's internal error handling: a client requesting it directly does not get the page with `200`, it still gets `404`.
-- This configuration is **not part of this repository**. It currently lives on the server at `/etc/nginx/sites-available/parfait.conf`. `scripts/deploy_site.py` only has passwordless sudo for the docroot; it replaces files under `/var/www/noveldl` and neither can nor should touch nginx.
+- The second argument to `error_page` is a **URI**, not a filesystem path; the site lives at the domain root (`noveldl.acombcom.cn`), so it is `/404.html`.
+- `location = /404.html { internal; }` reserves that URI for nginx's internal error handling: a client requesting it directly does not get the page with `200`, it still gets `404`.
+- This configuration is **not part of this repository**. It currently lives on the server at `/etc/nginx/sites-available/noveldl.conf`. `scripts/deploy_site.py` only has passwordless sudo for the docroot; it replaces files under `/var/www/noveldl` and neither can nor should touch nginx.
 - After editing, validate the syntax and reload; this requires server administrator rights and cannot be done by the deploy script:
 
   ```bash
@@ -70,18 +70,18 @@ Once the configuration is active, every nonexistent path should return `404` wit
 ```bash
 # 1) Nonexistent path: the status code must be 404
 curl -s -o /dev/null -w '%{http_code}\n' \
-  http://150.158.156.47/noveldl/__no_such_page__
+  https://noveldl.acombcom.cn/__no_such_page__
 
 # 2) The response body must be the custom 404 page
-curl -s http://150.158.156.47/noveldl/__no_such_page__ | grep -F "404 · 页面未找到"
+curl -s https://noveldl.acombcom.cn/__no_such_page__ | grep -F "404 · 页面未找到"
 
 # 3) Byte-for-byte check of the live error page against the source
-curl -s http://150.158.156.47/noveldl/__no_such_page__ -o /tmp/live-404.html
+curl -s https://noveldl.acombcom.cn/__no_such_page__ -o /tmp/live-404.html
 cmp /tmp/live-404.html website/404.html && echo "404 page OK"
 
 # 4) internal is effective: requesting 404.html directly still returns 404 (not 200)
 curl -s -o /dev/null -w '%{http_code}\n' \
-  http://150.158.156.47/noveldl/404.html
+  https://noveldl.acombcom.cn/404.html
 ```
 
 If step 1 returns `404` but step 2 does not find the custom page, nginx is usually not loading `error_page`. Confirm the directive is in the correct `server` block, that nginx was reloaded, and inspect the running configuration:
@@ -93,7 +93,7 @@ sudo nginx -T | grep -n "error_page"
 The home page should still match byte for byte:
 
 ```bash
-curl -s http://150.158.156.47/noveldl/index.html -o /tmp/live-index.html
+curl -s https://noveldl.acombcom.cn/index.html -o /tmp/live-index.html
 cmp /tmp/live-index.html website/index.html && echo "index OK"
 ```
 

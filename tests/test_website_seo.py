@@ -36,8 +36,8 @@ SITEMAP = SITE / "sitemap.txt"
 SITEMAP_XML = SITE / "sitemap.xml"
 JS = SITE / "main.js"
 
-SITE_ORIGIN = "http://150.158.156.47"
-SITE_PREFIX = "/noveldl/"
+SITE_ORIGIN = "https://noveldl.acombcom.cn"
+SITE_PREFIX = "/"
 SITE_BASE = f"{SITE_ORIGIN}{SITE_PREFIX}"
 INDEX_URL = SITE_BASE
 ERROR_URL = f"{SITE_BASE}404.html"
@@ -540,7 +540,7 @@ def test_sitemap_lists_every_indexable_page_once(index_page: _Page) -> None:
     for url in urls:
         assert " " not in url and "\t" not in url, url
         parsed = urlparse(url)
-        assert parsed.scheme == "http", url
+        assert parsed.scheme == "https", url
         assert parsed.query == "" and parsed.fragment == "", url
         page = _local_page(url)
         assert page.is_file(), f"sitemap URL has no local page: {url}"

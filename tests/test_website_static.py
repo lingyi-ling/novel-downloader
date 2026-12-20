@@ -1492,7 +1492,7 @@ def test_canonical_and_locale_metadata(doc: _Doc) -> None:
     canonical = [
         data for data in doc.by_tag("link") if data[0].get("rel") == "canonical"
     ]
-    assert canonical and canonical[0][0]["href"] == "http://150.158.156.47/noveldl/"
+    assert canonical and canonical[0][0]["href"] == "https://noveldl.acombcom.cn/"
 
     alternates = {
         data["hreflang"]: data["href"]
@@ -1501,9 +1501,9 @@ def test_canonical_and_locale_metadata(doc: _Doc) -> None:
     }
     # The page is served in zh-CN by default, so its language alternate is the
     # canonical URL itself; only the en variant needs a query deep link.
-    assert alternates["zh-CN"] == "http://150.158.156.47/noveldl/"
+    assert alternates["zh-CN"] == "https://noveldl.acombcom.cn/"
     assert alternates["en"].endswith("?lang=en")
-    assert alternates["x-default"].endswith("/noveldl/")
+    assert alternates["x-default"].endswith("noveldl.acombcom.cn/")
 
 
 def test_robots_and_sitemap_agree(doc: _Doc) -> None:
@@ -1512,11 +1512,11 @@ def test_robots_and_sitemap_agree(doc: _Doc) -> None:
     canonical = [
         data["href"] for data, _ in doc.by_tag("link") if data.get("rel") == "canonical"
     ][0]
-    changelog_url = "http://150.158.156.47/noveldl/changelog.html"
+    changelog_url = "https://noveldl.acombcom.cn/changelog.html"
 
     assert "Allow: /" in robots
-    assert "Sitemap: http://150.158.156.47/noveldl/sitemap.xml" in robots
-    assert "Sitemap: http://150.158.156.47/noveldl/sitemap.txt" in robots
+    assert "Sitemap: https://noveldl.acombcom.cn/sitemap.xml" in robots
+    assert "Sitemap: https://noveldl.acombcom.cn/sitemap.txt" in robots
 
     urls = [line.strip() for line in sitemap.splitlines() if line.strip()]
     assert urls[0] == canonical
@@ -1589,8 +1589,8 @@ def test_404_copy_is_bilingual_without_javascript(
 def test_404_returns_to_site_navigation(error_doc: _Doc, doc: _Doc) -> None:
     hrefs = [data.get("href", "") for data in error_doc.with_attr("href")]
 
-    assert "/noveldl/" in hrefs
-    assert "/noveldl/#download" in hrefs
+    assert "/" in hrefs
+    assert "/#download" in hrefs
     docs = "https://github.com/lingyi-ling/novel-downloader/tree/main/docs"
     assert docs in hrefs
 
@@ -1599,7 +1599,7 @@ def test_404_returns_to_site_navigation(error_doc: _Doc, doc: _Doc) -> None:
     fragments = {
         href.split("#", 1)[1]
         for href in hrefs
-        if href.startswith("/noveldl/#") and "#" in href
+        if href.startswith("/#") and "#" in href
     }
     assert {"features", "clients", "start", "download", "faq"} <= fragments
     assert fragments <= index_ids, f"dangling 404 targets: {fragments - index_ids}"
@@ -1638,8 +1638,8 @@ def test_404_header_links_stay_visible_without_js(
         if any(tag == "header" for tag, _ in ancestors)
     ]
     hrefs = {data.get("href", "") for data in header_links}
-    assert "/noveldl/" in hrefs, "the brand/home link must stay in the header"
-    assert "/noveldl/#download" in hrefs
+    assert "/" in hrefs, "the brand/home link must stay in the header"
+    assert "/#download" in hrefs
 
 
 def test_404_skip_link_marks_the_english_run(error_text: str) -> None:
@@ -1668,7 +1668,7 @@ def test_404_needs_no_javascript(error_text: str, error_doc: _Doc) -> None:
 
 def test_404_local_assets_resolve_under_the_site_prefix(error_doc: _Doc) -> None:
     """The page is served at arbitrary depths, so its URLs are absolute."""
-    prefix = "/noveldl/"
+    prefix = "/"
     refs: set[str] = set()
     for attrs in error_doc.with_attr("href") + error_doc.with_attr("src"):
         for attr in ("href", "src"):
@@ -1784,8 +1784,8 @@ def test_changelog_links_and_assets_resolve(changelog_doc: _Doc) -> None:
                 continue
             if value.startswith(("http://", "https://", "//", "mailto:")):
                 continue
-            if value.startswith("/noveldl/"):
-                relative = value[len("/noveldl/") :].split("?")[0].split("#")[0]
+            if value.startswith("/"):
+                relative = value[1:].split("?")[0].split("#")[0]
                 if relative:
                     assert (SITE / relative).is_file(), f"missing local target: {value}"
                 continue
@@ -1803,7 +1803,7 @@ def test_changelog_uses_the_shared_shell_and_is_reachable(changelog_text: str) -
     assert 'class="skip-link"' in changelog_text
     # a changelog page that cannot be reached from the site is dead weight
     assert 'href="changelog.html"' in INDEX.read_text(encoding="utf-8")
-    assert "/noveldl/changelog.html" in ERROR_PAGE.read_text(encoding="utf-8")
+    assert "/changelog.html" in ERROR_PAGE.read_text(encoding="utf-8")
 
 
 # --------------------------------------------------------------------------

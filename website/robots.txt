@@ -1,5 +1,5 @@
 User-agent: *
 Allow: /
 
-Sitemap: http://150.158.156.47/noveldl/sitemap.xml
-Sitemap: http://150.158.156.47/noveldl/sitemap.txt
+Sitemap: https://noveldl.acombcom.cn/sitemap.xml
+Sitemap: https://noveldl.acombcom.cn/sitemap.txt
