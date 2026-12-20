@@ -6545,16 +6545,38 @@ class ApiBridge:
             logger.debug("Book URL resolution failed", exc_info=True)
             info = None
         if not info:
+            # ``resolve_book_target`` rejects a chapter-only page; re-check the
+            # permissive resolver so the user gets the more specific message.
+            chapter_only = False
+            try:
+                from novel_downloader.infra import book_url_resolver
+
+                loose = book_url_resolver.resolve_book_url(raw)
+                chapter_only = bool(
+                    loose
+                    and _resolved_field(loose, "site_key")
+                    and _resolved_field(loose, "chapter_id")
+                )
+            except Exception:  # noqa: BLE001 - classification only
+                chapter_only = False
+            if chapter_only:
+                return {
+                    "ok": False,
+                    "error": t("The URL does not contain a valid book ID"),
+                }
             return {"ok": False, "error": t("Could not resolve the book URL")}
         site = _resolved_field(info, "site_key")
         book_id = _resolved_field(info, "book_id")
         if not site:
             return {"ok": False, "error": t("Could not resolve the book URL")}
         if not book_id:
-            return {
-                "ok": False,
-                "error": t("The URL does not contain a valid book ID"),
-            }
+            chapter_id = _resolved_field(info, "chapter_id")
+            if chapter_id:
+                return {
+                    "ok": False,
+                    "error": t("The URL does not contain a valid book ID"),
+                }
+            return {"ok": False, "error": t("Could not resolve the book URL")}
 
         result = self.add_task(site, book_id, title)
         if not result.get("ok"):

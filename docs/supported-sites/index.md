@@ -11,9 +11,9 @@
 
 | 指标 | 数量 |
 | ---- | ---- |
-| 站点条目总数 (`supported_sites.toml`) | 92 |
-| 支持下载 (`DOWNLOAD_SUPPORT_SITES`) | 84 |
-| 支持搜索 (`SEARCH_SUPPORT_SITES`) | 59 |
+| 站点条目总数 (`supported_sites.toml`) | 93 |
+| 支持下载 (`DOWNLOAD_SUPPORT_SITES`) | 85 |
+| 支持搜索 (`SEARCH_SUPPORT_SITES`) | 60 |
 | 仅支持下载 (不参与搜索) | 25 |
 | 已归档 (archived) | 8 |
 
@@ -97,6 +97,7 @@
 | [69书吧](./site-details/n69shuba.md) | `n69shuba` | :green_circle: | :material-check: | :material-close: | — | :material-close: | :material-close: | :material-help-circle: |
 | [69阅读](./site-details/n69yue.md) | `n69yue` | :red_circle: | :material-close: | :material-close: | — | :material-close: | :material-close: | :material-help-circle: |
 | [新吾爱文学](./site-details/n71ge.md) | `n71ge` | :green_circle: | :material-check: | :material-check: | 20 | :material-close: | :material-close: | :material-help-circle: |
+| [八叉书库](./site-details/n8csk.md) | `n8csk` | :green_circle: | :material-check: | :material-check: | 500 | :material-close: | :material-close: | :material-help-circle: |
 | [无限轻小说](./site-details/n8novel.md) | `n8novel` | :green_circle: | :material-check: | :material-check: | 20 | :material-check: | :material-check: | :material-help-circle: |
 | [笔趣阁](./site-details/n8tsw.md) | `n8tsw` | :red_circle: | :material-close: | :material-close: | — | :material-close: | :material-close: | :material-help-circle: |
 | [ノベルピア](./site-details/novelpia.md) | `novelpia` | :green_circle: | :material-check: | :material-check: | 100 | :material-close: | :material-check: | :material-help-circle: |

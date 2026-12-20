@@ -4013,3 +4013,34 @@ title = "Book URL"
 url = "https://novelpia.jp/novel/2749"
 book_id = "2749"
 hidden = true
+
+[sites.n8csk]
+name = "八叉书库"
+homepage = "https://xs.8csk.net/"
+alt_domains = ["https://8csk.net/"]
+site_status = "active"
+description = """
+八叉书库提供玄幻、都市、同人等分类的网络小说在线阅读，支持按书名搜索。
+"""
+
+languages = ["zh-CN"]
+tags = ["转载站", "成人向", "NSFW"]
+
+[sites.n8csk.supports]
+volumes = "no"
+images = "no"
+login = "partial"
+search = "yes"
+
+[[sites.n8csk.url_examples]]
+title = "Book URL"
+url = "https://xs.8csk.net/novel56051/"
+book_id = "56051"
+hidden = false
+
+[[sites.n8csk.url_examples]]
+title = "Chapter URL"
+url = "https://xs.8csk.net/novel56051/chapter0.html"
+book_id = "56051"
+chapter_id = "0"
+hidden = false

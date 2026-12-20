@@ -93,8 +93,8 @@ const PAGE_TITLE = {
   en: "BookTone — aggregate search · async downloads · four clients",
 };
 const META_DESC = {
-  zh: "异步、模块化、可扩展的小说下载工具链：84 个下载站点、59 个搜索源、28 个音乐平台，CLI / REST API / Windows 桌面 / Android 四端同源。",
-  en: "Async, modular novel and music download toolkit: 84 book sites, 59 search sources and 28 music platforms — CLI, REST API, Windows desktop and Android.",
+  zh: "异步、模块化、可扩展的小说下载工具链：85 个下载站点、60 个搜索源、28 个音乐平台，CLI / REST API / Windows 桌面 / Android 四端同源。",
+  en: "Async, modular novel and music download toolkit: 85 book sites, 60 search sources and 28 music platforms — CLI, REST API, Windows desktop and Android.",
 };
 function currentLang() {
   return localStorageValue("noveldl-lang") === "en" ? "en" : "zh";

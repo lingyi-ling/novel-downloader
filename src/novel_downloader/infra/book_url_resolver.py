@@ -8,13 +8,15 @@ Utility for resolving a novel site URL into a standardized configuration.
 
 from __future__ import annotations
 
-__all__ = ["resolve_book_url"]
+__all__ = ["resolve_book_target", "resolve_book_url"]
 
 import logging
 import re
 from collections.abc import Callable
 from typing import TypedDict, TypeVar
 from urllib.parse import parse_qs, urlsplit
+
+from novel_downloader.infra.paths import is_safe_path_component
 
 logger = logging.getLogger(__name__)
 
@@ -31,11 +33,13 @@ _SCHEME_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.\-]*):")
 # ``host:port/path`` pasted without a scheme (the "scheme" is not a scheme).
 _HOST_PORT_RE = re.compile(r"^[^/?#:]+:\d+(?:[/?#]|$)")
 _PERCENT_RE = re.compile(r"%([0-9A-Fa-f]{2})")
+_PERCENT_RUN_RE = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
 _UNRESERVED = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
 )
 # U+3002 / U+FF0E / U+FF61 are treated as dots by browsers.
 _DOT_VARIANTS = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})
+_DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
 class BookURLInfo(TypedDict):
@@ -71,6 +75,36 @@ def _decode_unreserved(text: str) -> str:
     return _PERCENT_RE.sub(_replace, text)
 
 
+def _decode_host_percent(host: str) -> str | None:
+    """
+    Decode percent-encoded UTF-8 bytes in a host the way browsers do.
+
+    Hosts may be pasted with encoded dots or full-width letters
+    (``%EF%BC%8E``); decoding them here lets the normal dot/IDNA steps see the
+    real name.  A decoded byte that is forbidden in a host (``/``, ``\\``,
+    ``@``, ``:`` …) rejects the whole host instead of leaving an ambiguous
+    spelling for a later layer to interpret differently.
+    """
+    if "%" not in host:
+        return host
+
+    def _replace(match: re.Match[str]) -> str:
+        raw = match.group(0)
+        try:
+            return bytes.fromhex(raw.replace("%", "")).decode("utf-8")
+        except (UnicodeDecodeError, ValueError):
+            # Invalid UTF-8 escapes stay verbatim and fail to match any host.
+            return raw
+
+    decoded = _PERCENT_RUN_RE.sub(_replace, host)
+    if any(
+        char in "/\\@:?#[]" or ord(char) < 0x20 or char == "\x7f" or char.isspace()
+        for char in decoded
+    ):
+        return None
+    return decoded
+
+
 def _prepare_url(text: str) -> str | None:
     """
     Turn pasted/scraped input into an absolute ``http(s)`` URL.
@@ -98,23 +132,48 @@ def _prepare_url(text: str) -> str | None:
 def _canonical_host(netloc: str, scheme: str) -> str:
     """Lower-case, de-credential, de-port and IDNA-normalize a netloc."""
     host = netloc.rpartition("@")[2].lower()
-    if scheme == "http" and host.endswith(":80"):
-        host = host[:-3]
-    elif scheme == "https" and host.endswith(":443"):
-        host = host[:-4]
-    # IP literals and the empty host can never match a registered site host;
-    # leave them as-is instead of mangling the brackets.
-    if not host or host.startswith("["):
+    if not host:
         return host
-    host = _decode_unreserved(host).translate(_DOT_VARIANTS)
+    # IP literals and the empty host can never match a registered site host;
+    # strip a default port from a bracketed literal and leave it otherwise.
+    if host.startswith("["):
+        close = host.find("]")
+        if close == -1:
+            return host
+        after = host[close + 1 :]
+        if (
+            after.startswith(":")
+            and after[1:].isdigit()
+            and int(after[1:]) == _DEFAULT_PORTS.get(scheme)
+        ):
+            return host[: close + 1]
+        return host
+    port = None
+    if host.count(":") == 1:
+        hostname, _, port_text = host.partition(":")
+        if port_text == "":
+            host = hostname
+        elif port_text.isdigit():
+            port = int(port_text)
+            host = hostname
+        else:
+            return host
+    decoded = _decode_host_percent(host)
+    if decoded is None:
+        return ""
+    host = decoded.translate(_DOT_VARIANTS).lower()
     while host.endswith(".") and len(host) > 1:
         host = host[:-1]
+    if not host:
+        return ""
     if not host.isascii():
         try:
-            host = host.encode("idna").decode("ascii")
+            host = host.encode("idna").decode("ascii").lower()
         except (UnicodeError, ValueError):
             # Keep the raw spelling: it will not match any registry entry.
             return host
+    if port is not None and port != _DEFAULT_PORTS.get(scheme):
+        return f"{host}:{port}"
     return host
 
 
@@ -170,6 +229,10 @@ def _normalize_host_and_path(url: str) -> tuple[str, str, str]:
         dot segments) but never decode reserved escapes, so ``%2F`` stays a
         path *segment* character rather than becoming a separator.
     """
+    if not isinstance(url, str):
+        return "", "", ""
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in url):
+        return "", "", ""
     text = url.strip().lstrip("\ufeff").strip()
     if len(text) > _MAX_URL_LENGTH:
         return "", "", ""
@@ -227,9 +290,88 @@ def _is_safe_identifier(value: str | None) -> bool:
     lowered = text.lower()
     if "%2f" in lowered or "%5c" in lowered or "%2e%2e" in lowered:
         return False
-    from novel_downloader.infra.paths import is_safe_path_component
-
     return is_safe_path_component(text)
+
+
+def _is_http_target_url(url: str) -> bool:
+    """
+    Validate the stricter policy used by :func:`resolve_book_target`.
+
+    Unlike :func:`resolve_book_url` (which keeps accepting pasted legacy
+    spellings such as ``user:pass@host``), the download entry points must only
+    accept plain ``http``/``https`` targets: no userinfo, no control
+    characters, no overlong input, and a valid host/port.  A scheme-less
+    ``host/path`` is promoted to ``http`` the same way the resolver does.
+    """
+    if not isinstance(url, str):
+        return False
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in url):
+        return False
+    text = url.strip().lstrip("\ufeff").strip()
+    if not text or len(text) > _MAX_URL_LENGTH:
+        return False
+    prepared = _prepare_url(_backslash_to_slash(text))
+    if prepared is None:
+        return False
+    try:
+        parsed = urlsplit(prepared)
+        hostname = parsed.hostname
+        port = parsed.port
+        username = parsed.username
+        password = parsed.password
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in ("http", "https"):
+        return False
+    if "@" in parsed.netloc or username is not None or password is not None:
+        return False
+    if not parsed.netloc or not hostname:
+        return False
+    return port is None or 1 <= port <= 65535
+
+
+#: Chapter-ID formats that carry the parent book ID as their first component
+#: (matching the existing extractor's own ID convention): ``aaatxt`` uses
+#: ``<book-id>_<chapter>`` (``/yuedu/24514_1.html`` -> book ``24514``).
+#: Sites whose chapter IDs are independent (``alicesw``'s ``<path>-<hash>``,
+#: ``fanqienovel``/``ciweimao`` numeric ids, ``westnovel_sub``'s
+#: ``<channel>-<article>-<page>`` …) are intentionally absent: guessing a book
+#: ID from them would address the wrong book.
+_CHAPTER_ID_BOOK_SEPARATORS: dict[str, str] = {
+    "aaatxt": "_",
+}
+
+
+def _book_id_from_chapter_id(site_key: str, chapter_id: str) -> str | None:
+    """Best-effort extraction of the parent book ID from a chapter ID."""
+    separator = _CHAPTER_ID_BOOK_SEPARATORS.get(site_key)
+    if separator is None or separator not in chapter_id:
+        return None
+    candidate = chapter_id.split(separator, 1)[0]
+    if not candidate or candidate == chapter_id:
+        return None
+    return candidate if _is_safe_identifier(candidate) else None
+
+
+def _book_id_from_chapter_url(site_key: str, url: str, chapter_id: str) -> str | None:
+    """
+    Derive a missing book ID from a chapter-only URL.
+
+    Site-specific rules, in order:
+
+      * ``kadokado`` chapter pages carry the book ID in the ``titleId`` query
+        parameter (the chapter path itself only holds the chapter ID);
+      * chapter IDs whose format embeds the book ID (see
+        :data:`_CHAPTER_ID_BOOK_SEPARATORS`).
+
+    :return: a safe book ID, or ``None`` when the site does not encode it.
+    """
+    if site_key == "kadokado":
+        _, _, query = _normalize_host_and_path(url)
+        title_id = _query_param(query, "titleId", r"\d+")
+        if title_id and _is_safe_identifier(title_id):
+            return title_id
+    return _book_id_from_chapter_id(site_key, chapter_id)
 
 
 def _safe_book_info(info: object) -> BookURLInfo | None:
@@ -250,6 +392,49 @@ def _safe_book_info(info: object) -> BookURLInfo | None:
     return {
         "site_key": site_key,
         "book_id": book_id if isinstance(book_id, str) else None,
+        "chapter_id": chapter_id if isinstance(chapter_id, str) else None,
+    }
+
+
+def resolve_book_target(url: str) -> BookURLInfo | None:
+    """
+    Resolve a pasted book URL into a validated ``BookURLInfo`` with a book ID.
+
+    This is the stricter entry point used by the CLI, REST API, desktop and
+    embedded download paths.  It only accepts ``http``/``https`` targets (a
+    scheme-less ``host/path`` is promoted to ``http`` like the resolver does)
+    and rejects userinfo, control characters, overlong input and malformed
+    authorities.  The resolved identifiers must be safe single path components
+    (no separators, ``..`` or Windows-reserved names).
+
+    A chapter-only URL (the extractor yields a ``chapter_id`` but no
+    ``book_id``) falls back to the site's chapter-ID convention (see
+    :func:`_book_id_from_chapter_url`); when the site does not encode the
+    book ID in a chapter URL/ID, the target is unresolvable.
+
+    :param url: URL string.
+    :return: ``BookURLInfo`` with a non-empty ``book_id``, or ``None`` when
+        unresolvable/unsafe.
+    """
+    if not _is_http_target_url(url):
+        return None
+    info = resolve_book_url(url)
+    if info is None:
+        return None
+    site_key = info.get("site_key")
+    book_id = info.get("book_id")
+    chapter_id = info.get("chapter_id")
+    if not isinstance(site_key, str) or not site_key:
+        return None
+    if not _is_safe_identifier(site_key):
+        return None
+    if not book_id and isinstance(chapter_id, str) and chapter_id:
+        book_id = _book_id_from_chapter_url(site_key, url, chapter_id)
+    if not isinstance(book_id, str) or not book_id or not _is_safe_identifier(book_id):
+        return None
+    return {
+        "site_key": site_key,
+        "book_id": book_id,
         "chapter_id": chapter_id if isinstance(chapter_id, str) else None,
     }
 
@@ -794,6 +979,15 @@ def extract_n8tsw(path: str, query: str) -> BookURLInfo | None:
     return None
 
 
+@register_extractor(["xs.8csk.net", "8csk.net"])
+def extract_n8csk(path: str, query: str) -> BookURLInfo | None:
+    if m := re.search("^/novel(\\d+)/chapter(\\d+)\\.html$", path):
+        return _make_info("n8csk", m.group(1), m.group(2))
+    if m := re.search("^/novel(\\d+)/?$", path):
+        return _make_info("n8csk", m.group(1), None)
+    return None
+
+
 @register_extractor(["novelpia.jp"])
 def extract_novelpia(path: str, query: str) -> BookURLInfo | None:
     if m := re.search("^/viewer/(\\d+)", path):
@@ -832,9 +1026,9 @@ def extract_qbtr(path: str, query: str) -> BookURLInfo | None:
 
 @register_extractor(["www.qidian.com"])
 def extract_qidian(path: str, query: str) -> BookURLInfo | None:
-    if m := re.search("^/chapter/(\\d+)/(\\d+)/", path):
+    if m := re.search("^/chapter/(\\d+)/(\\d+)(?:/|$)", path):
         return _make_info("qidian", m.group(1), m.group(2))
-    if m := re.search("^/book/(\\d+)/", path):
+    if m := re.search("^/book/(\\d+)(?:/|$)", path):
         return _make_info("qidian", m.group(1), None)
     return None
 

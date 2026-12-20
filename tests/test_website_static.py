@@ -394,7 +394,7 @@ def test_platform_counts_stay_current(doc: _Doc) -> None:
         for data, _ in doc.by_tag("strong")
         if "data-count" in data
     ]
-    assert counts == [84, 59, 28, 4]
+    assert counts == [85, 60, 28, 4]
 
     labels = {
         data["data-en"].strip()
