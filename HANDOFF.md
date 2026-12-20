@@ -188,9 +188,9 @@ cd android
 
 ### 官网
 
-- 目录 `website/`（纯静态），线上 <http://150.158.156.47/noveldl/>，服务器路径 `/var/www/noveldl`
+- 目录 `website/`（纯静态），线上 <https://noveldl.acombcom.cn/>，服务器路径 `/var/www/noveldl`
 - 部署：`.venv/Scripts/python.exe scripts/deploy_site.py`
-- 校验：`curl -s http://150.158.156.47/noveldl/index.html -o /tmp/l && cmp /tmp/l website/index.html`
+- 校验：`curl -s https://noveldl.acombcom.cn/index.html -o /tmp/l && cmp /tmp/l website/index.html`
 
 ---
 
@@ -409,7 +409,7 @@ curl -s "http://127.0.0.1:8811/api/v1/browse/categories?site=fanqienovel" | head
 .venv/Scripts/novel-cli.exe music health --json
 
 # 官网线上校验
-curl -s http://150.158.156.47/noveldl/index.html -o /tmp/live.html && cmp /tmp/live.html website/index.html && echo OK
+curl -s https://noveldl.acombcom.cn/index.html -o /tmp/live.html && cmp /tmp/live.html website/index.html && echo OK
 ```
 
 ---
