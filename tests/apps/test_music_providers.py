@@ -16,6 +16,7 @@ import importlib
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -372,6 +373,112 @@ class _RaisingClient:
 
     def search(self, **kwargs: Any) -> Any:
         raise self.error
+
+
+def test_musicdl_import_is_serialized_across_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Aggregate search imports one module per platform from its own thread.
+
+    Concurrent imports of the vendored sibling modules deadlocked CPython's
+    per-module locks (``_DeadlockError``) or saw a half-initialised package
+    (``ImportError: cannot import name 'BaseMusicClient'``).  The provider now
+    imports under a process-wide lock; a fake import records whether two
+    imports ever overlapped.
+    """
+    import novel_downloader.apps.music.providers.musicdl as musicdl_mod
+
+    active = {"count": 0, "max": 0, "calls": 0}
+    guard = threading.Lock()
+
+    class FakeClient:
+        def __init__(self, **kwargs: Any) -> None:
+            self.kwargs = kwargs
+            self._initsession = lambda: None
+
+    class_names = {
+        p._module_path: p._cls_name
+        for p in (MusicdlProvider(key=k) for k in ("qq", "kugou", "migu"))
+    }
+
+    def fake_import(name: str, package: str | None = None):
+        with guard:
+            active["count"] += 1
+            active["max"] = max(active["max"], active["count"])
+            active["calls"] += 1
+        time.sleep(0.01)
+        with guard:
+            active["count"] -= 1
+        return SimpleNamespace(**{class_names.get(name, "FakeClient"): FakeClient})
+
+    monkeypatch.setattr(musicdl_mod.importlib, "import_module", fake_import)
+
+    providers_list = [MusicdlProvider(key=key) for key in ("qq", "kugou", "migu")]
+    threads = [threading.Thread(target=p._get_client) for p in providers_list]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+
+    assert active["calls"] == 3
+    assert active["max"] == 1, "two vendor modules were imported concurrently"
+
+
+def test_musicdl_timeout_is_applied_on_the_session_not_request_overrides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ``timeout`` in ``request_overrides`` collided with vendor ``timeout=10``.
+
+    The provider wraps ``session.request`` instead, so vendor calls that pass
+    their own timeout keep working while calls without one get the bound.
+    """
+    import novel_downloader.apps.music.providers.musicdl as musicdl_mod
+
+    calls: list[dict[str, Any]] = []
+
+    class FakeSession:
+        def __init__(self) -> None:
+            self.headers: dict[str, str] = {}
+
+        def request(self, method: str, url: str, **kwargs: Any) -> Any:
+            calls.append({"method": method, "url": url, **kwargs})
+            return SimpleNamespace(ok=True)
+
+    class FakeClient:
+        def __init__(self, **kwargs: Any) -> None:
+            self.session = FakeSession()
+            self.search_size_per_source = 15
+            self.search_size_per_page = 15
+            self.search_kwargs: dict[str, Any] = {}
+
+        def _initsession(self) -> None:
+            self.session = FakeSession()
+
+        def search(self, **kwargs: Any) -> list[Any]:
+            self.search_kwargs = kwargs
+            self.session.request("GET", "https://example.test/a")
+            self.session.request("GET", "https://example.test/b", timeout=99)
+            return []
+
+    fake_module = SimpleNamespace(FakeClient=FakeClient)
+    monkeypatch.setattr(
+        musicdl_mod.importlib, "import_module", lambda name: fake_module
+    )
+    monkeypatch.setitem(
+        musicdl_mod.ALL_PLATFORMS, "qq", ("QQ音乐", "fake.mod", "FakeClient")
+    )
+
+    provider = MusicdlProvider(key="qq", timeout=(2.5, 7.0), search_size=15)
+    provider.search("晴天", limit=3)
+
+    # No ``request_overrides`` carrying timeout is passed to the vendor.
+    assert "request_overrides" not in provider._client.search_kwargs
+    # The wrapper filled the default timeout only when the caller omitted it.
+    assert calls[0]["timeout"] == (2.5, 7.0)
+    assert calls[1]["timeout"] == 99
+    # ``limit`` bounds the per-platform fetch size instead of fetching 15.
+    assert provider._client.search_size_per_source == 3
+    assert provider._client.search_size_per_page == 3
 
 
 def test_musicdl_search_maps_timeouts_to_a_readable_reason(

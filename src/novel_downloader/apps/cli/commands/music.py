@@ -388,7 +388,7 @@ def _track_rows(tracks: list[Any], *, show_sources: bool = False) -> list[list[s
 
 def _render_tracks(tracks: list[Any], *, show_sources: bool = False) -> None:
     """Print the search result table."""
-    headers = [t("#"), t("Title"), t("Artist"), t("Album"), t("Duration"), t("VIP")]
+    headers = [t("#"), t("Song"), t("Artist"), t("Album"), t("Duration"), t("VIP")]
     if show_sources:
         headers.append(t("Sources"))
     ui.render_table(
@@ -512,7 +512,7 @@ def _select_interactive(tracks: list[Any]) -> list[Any]:
             t("Search Results · Page {page}/{total_pages}").format(
                 page=page, total_pages=total_pages
             ),
-            [t("#"), t("Title"), t("Artist"), t("Album"), t("Duration"), t("VIP")],
+            [t("#"), t("Song"), t("Artist"), t("Album"), t("Duration"), t("VIP")],
             rows[start - 1 : end],
         )
 
@@ -967,6 +967,18 @@ class MusicDownloadCmd(Command):
 
         progress = ui.ProgressUI(prefix=t("Downloading"), unit=t("song"))
         progress.start()
+        total_songs = max(1, len(selected))
+
+        def _on_tick(fraction: float, _done: int) -> None:
+            # The music engine reports (fraction, done); ProgressUI expects
+            # (done, total).  Passing the fraction straight through printed
+            # "0.11002118723349094/1" in text mode.
+            try:
+                done = int(round(float(fraction) * total_songs))
+            except (TypeError, ValueError):
+                done = 0
+            progress.update_sync(max(0, min(total_songs, done)), total_songs)
+
         try:
             if all_platforms:
                 ok, skip, fail, failed_pairs, _failed = engine.download_mixed(
@@ -974,7 +986,7 @@ class MusicDownloadCmd(Command):
                     selected,
                     options,
                     workers=workers,
-                    on_tick=progress.update_sync,
+                    on_tick=_on_tick,
                     on_result=_record_result,
                 )
             else:
@@ -983,7 +995,7 @@ class MusicDownloadCmd(Command):
                     selected,
                     options,
                     workers=workers,
-                    on_tick=progress.update_sync,
+                    on_tick=_on_tick,
                     on_result=_record_result,
                 )
         except Exception as exc:

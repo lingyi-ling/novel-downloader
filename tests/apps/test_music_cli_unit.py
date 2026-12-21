@@ -547,6 +547,65 @@ def test_download_with_pick_invokes_engine(monkeypatch, tmp_path, capsys) -> Non
     assert "Done: 2 succeeded" in out.out + out.err
 
 
+def test_download_progress_maps_engine_fraction_to_song_counts(
+    monkeypatch, tmp_path
+) -> None:
+    """The engine reports (fraction, done); ProgressUI expects (done, total).
+
+    Forwarding the fraction printed values like ``0.11002118723349094/1`` in
+    the text progress line instead of ``1/2``.
+    """
+    provider = FakeProvider([_track(1), _track(2)])
+    engine = FakeEngine(
+        provider=provider,
+        settings={"out_dir": str(tmp_path)},
+        download_result=(2, 0, 0, [], None),
+    )
+    recorded: list[tuple[int, int]] = []
+
+    class RecordingProgress:
+        def __init__(self, prefix: str = "", unit: str = "") -> None:
+            self.prefix = prefix
+            self.unit = unit
+
+        def start(self) -> None:
+            pass
+
+        def stop(self) -> None:
+            pass
+
+        async def update(self, done: int, total: int) -> None:
+            recorded.append((done, total))
+
+        def update_sync(self, done: int, total: int) -> None:
+            recorded.append((done, total))
+
+    monkeypatch.setattr(music.ui, "ProgressUI", RecordingProgress)
+
+    original_download_many = engine.download_many
+
+    def download_many_with_ticks(provider_, tracks, options, **kwargs):
+        on_tick = kwargs.get("on_tick")
+        if on_tick is not None:
+            on_tick(0.5, 1)
+            on_tick(1.0, 2)
+        return original_download_many(provider_, tracks, options, **kwargs)
+
+    engine.download_many = download_many_with_ticks
+
+    _run(
+        ["music", "download", "--platform", "netease", "hello", "--yes"],
+        monkeypatch,
+        engine,
+    )
+
+    assert recorded[0] == (1, 2)
+    assert recorded[-1] == (2, 2)
+    assert all(
+        isinstance(done, int) and isinstance(total, int) for done, total in recorded
+    )
+
+
 def test_download_embed_lyric_is_off_by_default(monkeypatch, tmp_path) -> None:
     engine = FakeEngine(
         provider=FakeProvider([_track(1)]),

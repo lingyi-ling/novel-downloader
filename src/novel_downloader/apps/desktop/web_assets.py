@@ -995,7 +995,7 @@ mark { background: var(--accent-soft-2); color: var(--text); border-radius: 2px;
     <!-- ============================================= MUSIC -->
     <section class="page" id="page-music" role="tabpanel" aria-labelledby="tab-music">
       <div class="topbar">
-        <div><h1 data-i18n="Music">Music</h1><div class="sub" data-i18n="Search and download across 25 music platforms">Search and download across 25 music platforms</div></div>
+        <div><h1 data-i18n="Music">Music</h1><div class="sub" data-i18n="Search and download across 28 music platforms">Search and download across 28 music platforms</div></div>
         <div class="spacer"></div>
         <button class="btn btn-ghost" id="btn-m-open"><svg class="icon"><use href="#i-folder"/></svg><span data-i18n="Open music folder">Open music folder</span></button>
       </div>

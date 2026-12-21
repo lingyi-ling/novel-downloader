@@ -1213,8 +1213,8 @@ def _i18n_catalog() -> dict[str, str]:
             "Search novels across all sites, ranked by quality"
         ),
         "Live queue and progress": t("Live queue and progress"),
-        "Search and download across 25 music platforms": t(
-            "Search and download across 25 music platforms"
+        "Search and download across 28 music platforms": t(
+            "Search and download across 28 music platforms"
         ),
         "Track new chapters of books you care about": t(
             "Track new chapters of books you care about"

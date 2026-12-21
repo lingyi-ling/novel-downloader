@@ -13,11 +13,20 @@ import importlib.util
 import os
 import shutil
 import tempfile
+import threading
 
 import requests
 
 from .base import MusicProvider, ResolveResult, Track
 from .creds import get as get_cred
+
+#: Vendored platform modules all import the shared ``..utils`` package and
+#: ``.base``.  When aggregate search starts one thread per platform, two
+#: threads importing those siblings at the same time can deadlock CPython's
+#: per-module import locks (``_DeadlockError``) or observe a half-initialised
+#: package (``ImportError: cannot import name ...``).  Serialising the import
+#: here costs milliseconds once and makes concurrent searches reliable.
+_IMPORT_LOCK = threading.RLock()
 
 # 平台 key -> (显示名, 模块路径, 类名)
 # 模块路径指向 vendored 的实现，惰性 import：选中哪个平台才加载哪个
@@ -266,9 +275,14 @@ class MusicdlProvider(MusicProvider):
 
     def _get_client(self):
         if self._client is None:
-            cls = getattr(importlib.import_module(self._module_path), self._cls_name)
+            # Only the import is serialised: vendor constructors may perform
+            # network work (or raise on missing credentials) and must stay
+            # independent per platform.
+            with _IMPORT_LOCK:
+                module = importlib.import_module(self._module_path)
+            cls = getattr(module, self._cls_name)
             cookies = get_cred(self.key) or None
-            self._client = cls(
+            client = cls(
                 search_size_per_source=self._search_size,
                 search_size_per_page=self._search_size,
                 work_dir=self._work_dir,
@@ -278,7 +292,40 @@ class MusicdlProvider(MusicProvider):
                 default_parse_cookies=cookies,
                 default_download_cookies=cookies,
             )
+            self._install_default_timeout(client)
+            self._client = client
         return self._client
+
+    def _install_default_timeout(self, client):
+        """Apply the (connect, read) timeout on every session request.
+
+        Passing ``timeout`` in ``request_overrides`` collided with vendor
+        calls that pass their own ``timeout=10`` and spread ``**kwargs`` over
+        it (``TypeError: got multiple values for keyword argument 'timeout'``),
+        which silently turned those platforms into "0 results" / 30-second
+        hangs.  Wrapping the session's ``request`` instead only fills the
+        timeout when the vendor call did not supply one.
+        """
+        timeout = self._timeout
+        if not timeout or not hasattr(client, "_initsession"):
+            return
+        original = client._initsession
+
+        def patched() -> None:
+            original()
+            session = getattr(client, "session", None)
+            if session is None:
+                return
+            real_request = session.request
+
+            def request(method, url, **kwargs):
+                kwargs.setdefault("timeout", timeout)
+                return real_request(method, url, **kwargs)
+
+            session.request = request
+
+        client._initsession = patched
+        patched()
 
     def _to_track(self, info):
         return Track(
@@ -302,12 +349,14 @@ class MusicdlProvider(MusicProvider):
             # 客户端构造/平台模块导入也纳入异常归纳：某个平台的依赖
             # （如 pathvalidate）缺失时只影响该平台，且给出可读原因。
             client = self._get_client()
+            wanted = None if limit is None else max(1, int(limit))
+            if wanted is not None:
+                size = min(self._search_size, wanted)
+                client.search_size_per_source = size
+                client.search_size_per_page = size
             infos = client.search(
                 keyword=keyword,
                 num_threadings=5,
-                request_overrides=(
-                    {"timeout": self._timeout} if self._timeout else None
-                ),
                 main_process_context=_NullProgress(),
                 main_progress_id=None,
             )
@@ -343,6 +392,8 @@ class MusicdlProvider(MusicProvider):
                 f"{type(e).__name__} {str(e)[:80]}"
             ) from e
         tracks = [self._to_track(i) for i in infos]
+        if limit is not None:
+            tracks = tracks[: max(1, int(limit))]
         return tracks, len(tracks)
 
     def resolve(self, track, level=None):
