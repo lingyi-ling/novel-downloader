@@ -241,6 +241,33 @@ class _NullProgress:
             t.completed += advance
 
 
+def _clamp_timeout(value, connect, read):
+    """Return ``(connect, read)`` bounded by the configured aggregate budget.
+
+    ``value`` may be ``None`` (vendor omitted it), a number (applies to both
+    phases) or a ``(connect, read)`` tuple.  Anything unrecognised falls back
+    to the bound instead of reaching ``requests``.
+    """
+    bound = (float(connect), float(read))
+    if value is None:
+        return bound
+    if isinstance(value, (tuple, list)):
+        if len(value) != 2:
+            return bound
+        first, second = value
+        try:
+            return (min(float(first), bound[0]), min(float(second), bound[1]))
+        except (TypeError, ValueError):
+            return bound
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return bound
+    if number <= 0:
+        return bound
+    return (min(number, bound[0]), min(number, bound[1]))
+
+
 class MusicdlProvider(MusicProvider):
     """由 vendored musicdl 客户端驱动的通用 provider。"""
 
@@ -297,18 +324,23 @@ class MusicdlProvider(MusicProvider):
         return self._client
 
     def _install_default_timeout(self, client):
-        """Apply the (connect, read) timeout on every session request.
+        """Apply the (connect, read) timeout bound on every session request.
 
         Passing ``timeout`` in ``request_overrides`` collided with vendor
         calls that pass their own ``timeout=10`` and spread ``**kwargs`` over
         it (``TypeError: got multiple values for keyword argument 'timeout'``),
         which silently turned those platforms into "0 results" / 30-second
-        hangs.  Wrapping the session's ``request`` instead only fills the
-        timeout when the vendor call did not supply one.
+        hangs.  Wrapping the session's ``request`` instead fills the timeout
+        when the vendor call did not supply one, and clamps an explicit
+        vendor timeout (10/20/30 seconds) to the configured bound: a single
+        slow third-party parse call otherwise outlives the aggregate search
+        budget and keeps its worker thread blocked long after the result was
+        abandoned.
         """
         timeout = self._timeout
         if not timeout or not hasattr(client, "_initsession"):
             return
+        connect, read = timeout
         original = client._initsession
 
         def patched() -> None:
@@ -319,7 +351,7 @@ class MusicdlProvider(MusicProvider):
             real_request = session.request
 
             def request(method, url, **kwargs):
-                kwargs.setdefault("timeout", timeout)
+                kwargs["timeout"] = _clamp_timeout(kwargs.get("timeout"), connect, read)
                 return real_request(method, url, **kwargs)
 
             session.request = request

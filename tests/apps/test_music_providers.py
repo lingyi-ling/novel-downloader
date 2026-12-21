@@ -473,12 +473,24 @@ def test_musicdl_timeout_is_applied_on_the_session_not_request_overrides(
 
     # No ``request_overrides`` carrying timeout is passed to the vendor.
     assert "request_overrides" not in provider._client.search_kwargs
-    # The wrapper filled the default timeout only when the caller omitted it.
+    # The wrapper filled the default timeout when the caller omitted it and
+    # clamped a larger vendor-supplied timeout (99s) to the configured bound.
     assert calls[0]["timeout"] == (2.5, 7.0)
-    assert calls[1]["timeout"] == 99
+    assert calls[1]["timeout"] == (2.5, 7.0)
     # ``limit`` bounds the per-platform fetch size instead of fetching 15.
     assert provider._client.search_size_per_source == 3
     assert provider._client.search_size_per_page == 3
+
+
+def test_musicdl_timeout_clamp_keeps_smaller_explicit_values() -> None:
+    from novel_downloader.apps.music.providers.musicdl import _clamp_timeout
+
+    assert _clamp_timeout(None, 2.5, 4.0) == (2.5, 4.0)
+    assert _clamp_timeout(10, 2.5, 4.0) == (2.5, 4.0)
+    assert _clamp_timeout((1.0, 3.0), 2.5, 4.0) == (1.0, 3.0)
+    assert _clamp_timeout((5.0, 30.0), 2.5, 4.0) == (2.5, 4.0)
+    assert _clamp_timeout("bad", 2.5, 4.0) == (2.5, 4.0)
+    assert _clamp_timeout(0, 2.5, 4.0) == (2.5, 4.0)
 
 
 def test_musicdl_search_maps_timeouts_to_a_readable_reason(
