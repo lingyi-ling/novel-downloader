@@ -81,18 +81,37 @@ def _read_stored(path: Path) -> dict[str, Any]:
     return loaded if isinstance(loaded, dict) else {}
 
 
+#: Values accepted for ``level`` (NetEase quality names, the common subset).
+AUDIO_LEVELS: tuple[str, ...] = (
+    "hires",
+    "lossless",
+    "exhigh",
+    "higher",
+    "standard",
+)
+
+
 def load_settings() -> dict[str, Any]:
     """Return stored settings merged over the defaults.
 
     ``embed_lyric`` is normalized to a real boolean: a corrupted or
     hand-edited value degrades to its default (off) instead of being
-    truthy-coerced into enabling the feature.
+    truthy-coerced into enabling the feature.  ``level`` is validated against
+    :data:`AUDIO_LEVELS` for the same reason: a junk value would be sent to
+    every provider's resolve call and silently downgrade every track, and a
+    blank ``out_dir`` would make downloads land in the current working
+    directory instead of the default music folder.
     """
     data: dict[str, Any] = dict(_DEFAULTS)
     path: Path = settings_file()
     if path.is_file():
         data.update(_read_stored(path))
     data["embed_lyric"] = _as_bool(data.get("embed_lyric"), False)
+    level = str(data.get("level") or "").strip().lower()
+    data["level"] = level if level in AUDIO_LEVELS else _DEFAULTS["level"]
+    out_dir = data.get("out_dir")
+    if not isinstance(out_dir, str) or not out_dir.strip():
+        data["out_dir"] = _DEFAULTS["out_dir"]
     return data
 
 

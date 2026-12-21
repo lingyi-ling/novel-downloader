@@ -113,3 +113,28 @@ def test_concurrent_saves_do_not_lose_updates(settings_path: Path) -> None:
     assert {key: stored[key] for key in stored if key.startswith("key_")} == {
         f"key_{index}": index for index in range(workers)
     }
+
+
+def test_an_unknown_level_falls_back_to_the_default(settings_path: Path) -> None:
+    """A junk level would be forwarded to every provider's resolve call."""
+    settings_path.write_text(json.dumps({"level": "ultra-max"}), encoding="utf-8")
+
+    assert music_settings.load_settings()["level"] == "exhigh"
+
+
+def test_level_is_normalized_to_lowercase(settings_path: Path) -> None:
+    settings_path.write_text(json.dumps({"level": " Lossless "}), encoding="utf-8")
+
+    assert music_settings.load_settings()["level"] == "lossless"
+
+
+@pytest.mark.parametrize("value", ["", "   ", None, 42, []])
+def test_a_blank_or_non_string_out_dir_falls_back_to_the_default(
+    settings_path: Path, value: object
+) -> None:
+    """A blank out_dir made downloads land in the current working directory."""
+    settings_path.write_text(json.dumps({"out_dir": value}), encoding="utf-8")
+
+    assert (
+        music_settings.load_settings()["out_dir"] == music_settings._DEFAULTS["out_dir"]
+    )
