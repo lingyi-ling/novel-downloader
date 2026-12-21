@@ -216,7 +216,7 @@ Batch downloads:
 
 `export-m3u` writes **already downloaded** tracks to an M3U8 playlist; it does not download audio or fetch direct links:
 
-1. It searches again with `--keyword` (platform defaults to `netease`).
+1. It searches again with `--keyword` (`--platform` defaults to `netease` and also accepts `all` for an aggregate search).
 2. For each result it looks for `<title> - <artist>.<ext>` under `<out_dir>/<artist>/<album>/` using the downloader's naming convention; if that is missing it also tries the ` [<id>]` variant.
 3. Only tracks with a local path are written; the rest are counted as skipped. If nothing matches, the command fails instead of writing an empty playlist.
 4. The default output is `<out_dir>/<keyword>.m3u8`. The playlist is UTF-8 with `#EXTM3U` and `#EXTINF` entries, and stores paths relative to the playlist directory by default so the whole folder can be moved.

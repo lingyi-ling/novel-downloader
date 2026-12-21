@@ -711,7 +711,7 @@ novel-cli music health [-h] [--platform KEY] [--keyword KEYWORD] [--json]
 
 **General Options**
 
-* `--platform KEY`: music platform key. `search` and `download` default to `all` (aggregate search across every platform, merging the same song into one row with its sources); a concrete key still works. `export-m3u` defaults to `netease`. Run `novel-cli music platforms` for the full list
+* `--platform KEY`: music platform key. `search` and `download` default to `all` (aggregate search across every platform, merging the same song into one row with its sources); a concrete key still works. `export-m3u` defaults to `netease` and also accepts `all`. Run `novel-cli music platforms` for the full list
 * Platform names are case-insensitive and also accept the display names printed by `music platforms` (e.g. `网易云音乐`, `国内 · 网易云音乐`) and common aliases (`163`, `NetEase`, `网易云`, ...). An unknown platform is a usage error (`2`) that lists the available keys.
 * `--limit N`, `-l N`: maximum number of results, defaults to `20`
 

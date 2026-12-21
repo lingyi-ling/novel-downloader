@@ -686,7 +686,7 @@ novel-cli music health [-h] [--platform KEY] [--keyword KEYWORD] [--json]
 
 **General Options**
 
-* `--platform KEY`: 音乐平台标识。`search` 与 `download` 默认 `all` (聚合搜索全部平台, 同一首歌合并为一行并标注来源), 也可传具体平台 key; `export-m3u` 默认 `netease`。完整列表见 `novel-cli music platforms`
+* `--platform KEY`: 音乐平台标识。`search` 与 `download` 默认 `all` (聚合搜索全部平台, 同一首歌合并为一行并标注来源), 也可传具体平台 key; `export-m3u` 默认 `netease`, 也接受 `all`。完整列表见 `novel-cli music platforms`
 * 平台名不区分大小写, 并且接受 `music platforms` 打印的显示名 (如 `网易云音乐`、`国内 · 网易云音乐`) 与常见别名 (`163`、`NetEase`、`网易云` 等)。未知平台以用法错误 (`2`) 退出, 并列出可用 key。
 * `--limit N`, `-l N`: 最大结果数, 默认 `20`
 
