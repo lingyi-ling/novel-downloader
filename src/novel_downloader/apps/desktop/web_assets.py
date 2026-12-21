@@ -3718,7 +3718,7 @@ $("#btn-open-dl").onclick = async () => {
 };
 
 /* ================================================================ music */
-const music = { tracks: [], selected: new Set(), downloading: false, note: "", batch: [], searchId: "", searchPlatform: "", labels: {}, statuses: [], userTouched: false, failedItems: [] };
+const music = { tracks: [], selected: new Set(), downloading: false, note: "", batch: [], batchKeys: [], searchId: "", searchPlatform: "", labels: {}, statuses: [], userTouched: false, failedItems: [] };
 let musicSearchToken = 0;
 let musicInitPromise = null;
 function initMusic() {
@@ -3840,6 +3840,7 @@ async function doMusicSearch() {
   // retry) write its paths onto unrelated tracks.
   music.batch = [];
   hideMusicFailures();
+  music.batchKeys = [];
   applyMusicTracks([]);
   musicSearchNote(t("Searching…"), false);
   $("#m-tracks").setAttribute("aria-busy", "true");
@@ -4048,6 +4049,9 @@ $("#btn-m-dl").onclick = async () => {
   try {
     const indexes = [...music.selected].sort((a, b) => a - b);
     music.batch = indexes;
+    // Keys let a poll that settles after a new search still find its rows:
+    // the indexes point into the list that was submitted, not the current one.
+    music.batchKeys = indexes.map(i => musicTrackKey(music.tracks[i]));
     const tracks = indexes.map(i => music.tracks[i]);
     const r = await call("music_download", music.searchPlatform || $("#m-platform").value, tracks, null, music.searchId || null);
     if (r && r.ok !== false) {
@@ -4111,8 +4115,12 @@ $("#btn-m-retry").onclick = async () => {
   // ``index`` is a position in the batch submitted last time; map it back to
   // the row it came from (unchanged selection is an identity mapping).
   const rows = music.failedItems
-    .map(it => (music.batch && music.batch[it.index] != null) ? music.batch[it.index] : it.index)
-    .filter(i => music.tracks[i]);
+    .map(it => {
+      const key = music.batchKeys[it.index];
+      if (key != null) return music.tracks.findIndex(tr => musicTrackKey(tr) === key);
+      return (music.batch && music.batch[it.index] != null) ? music.batch[it.index] : it.index;
+    })
+    .filter(i => i >= 0 && music.tracks[i]);
   if (!rows.length) { hideMusicFailures(); return; }
   const btn = $("#btn-m-retry");
   btn.disabled = true;
@@ -4121,6 +4129,7 @@ $("#btn-m-retry").onclick = async () => {
   try {
     const indexes = [...new Set(rows)].sort((a, b) => a - b);
     music.batch = indexes;
+    music.batchKeys = indexes.map(i => musicTrackKey(music.tracks[i]));
     const tracks = indexes.map(i => music.tracks[i]);
     const r = await call("music_download", music.searchPlatform || $("#m-platform").value, tracks, null, music.searchId || null);
     if (r && r.ok !== false) {
@@ -4213,10 +4222,15 @@ function pollMusic() {
       const st = await api("get_music_status");
       // Paths land on the downloader's Track objects; mirror them back onto the
       // search rows so the export button can see them afterwards.
+      const rowIndex = i => {
+        const key = music.batchKeys[i];
+        if (key != null) return music.tracks.findIndex(tr => musicTrackKey(tr) === key);
+        return music.batch[i] != null ? music.batch[i] : -1;
+      };
       if (st && Array.isArray(st.paths)) {
         st.paths.forEach((p, i) => {
-          const target = music.batch[i];
-          if (p && target != null && music.tracks[target]) music.tracks[target].path = p;
+          const target = rowIndex(i);
+          if (p && target >= 0 && music.tracks[target]) music.tracks[target].path = p;
         });
       }
       // ``results`` mirrors the same batch and adds ``lyric_path`` (legacy,
@@ -4226,8 +4240,8 @@ function pollMusic() {
       let hasLyrics = false;
       if (st && Array.isArray(st.results)) {
         st.results.forEach((item, i) => {
-          const target = music.batch[i];
-          const tr = item && target != null ? music.tracks[target] : null;
+          const target = rowIndex(i);
+          const tr = item && target >= 0 ? music.tracks[target] : null;
           if (!tr) return;
           if (item.path) tr.path = item.path;
           if (Array.isArray(item.lyric_paths) && item.lyric_paths.length) {

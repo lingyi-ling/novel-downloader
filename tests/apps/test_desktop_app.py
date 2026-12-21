@@ -5959,6 +5959,29 @@ def test_app_html_music_downloads_use_the_searched_platform() -> None:
     )
 
 
+def test_app_html_music_poll_resolves_rows_by_track_key() -> None:
+    """A poll settling after a new search must not paint the new list.
+
+    ``failed_items[*].index`` / ``paths[i]`` / ``results[i]`` are positions in
+    the submitted batch.  If the list was replaced before the poll landed,
+    indexes alone would write paths and failure reasons onto unrelated rows;
+    ``batchKeys`` (provider + id) keeps the mapping.
+    """
+    assert "batchKeys: []" in APP_HTML
+    download = _js_handler('$("#btn-m-dl").onclick')
+    assert (
+        "music.batchKeys = indexes.map(i => musicTrackKey(music.tracks[i]));"
+        in download
+    )
+    retry = _js_handler('$("#btn-m-retry").onclick')
+    assert "const key = music.batchKeys[it.index];" in retry
+    assert "music.tracks.findIndex(tr => musicTrackKey(tr) === key)" in retry
+    poll = _js_handler("function pollMusic()")
+    assert "const rowIndex = i => {" in poll
+    assert "music.batchKeys[i]" in poll
+    assert "const target = rowIndex(i);" in poll
+
+
 def test_app_html_music_search_drops_stale_batch_indexes() -> None:
     """A new result list invalidates the indexes of the previous batch."""
     assert "music.batch = [];\n  hideMusicFailures();" in APP_HTML
