@@ -7235,6 +7235,13 @@ class ApiBridge:
         Progress is polled through :meth:`get_music_status`; the returned
         dictionary only reports whether the job started.
         """
+        # A malformed call (``tracks`` not a list, e.g. ``None`` from a
+        # hand-written script) must answer with an error instead of raising
+        # ``TypeError`` inside the pywebview bridge.
+        if not isinstance(tracks, list):
+            return {"ok": False, "error": t("Invalid track list")}
+        if not tracks:
+            return {"ok": False, "error": t("No tracks selected")}
         with self._lock:
             if self._music_active:
                 return {"ok": False, "error": t("A download is already running")}
@@ -7253,7 +7260,7 @@ class ApiBridge:
             target=self._music_worker,
             args=(
                 str(platform or ""),
-                list(tracks or []),
+                list(tracks),
                 level,
                 str(search_id or "").strip() or None,
             ),

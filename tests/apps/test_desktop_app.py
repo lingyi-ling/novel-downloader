@@ -3042,6 +3042,18 @@ def test_bridge_check_updates_refuses_a_parallel_sweep() -> None:
     assert result["error"] == "A check is already running"
 
 
+def test_bridge_music_download_rejects_malformed_track_lists() -> None:
+    """A non-list or empty batch answers with an error instead of TypeError."""
+    bridge = ApiBridge()
+    for value in (None, "not-a-list", 42):
+        result = bridge.music_download("netease", value)  # type: ignore[arg-type]
+        assert result["ok"] is False
+        assert result["error"]
+    assert bridge.music_download("netease", [])["ok"] is False
+    # Nothing was started, so the next real call is not blocked.
+    assert bridge.get_music_status()["active"] is False
+
+
 def test_bridge_music_download_guards_concurrency() -> None:
     bridge = ApiBridge()
     bridge._music_active = True  # noqa: SLF001 - direct state injection
