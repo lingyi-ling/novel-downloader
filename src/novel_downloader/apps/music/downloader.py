@@ -565,21 +565,30 @@ def _write_tags(path, track, cover_bytes=None):
         return
 
     ext = os.path.splitext(path)[1].lower()
+    is_png = cover_bytes[:8] == b"\x89PNG\r\n\x1a\n"
     try:
         if ext == ".flac":
             flac = FLAC(path)
             flac.clear_pictures()
             pic = Picture()
             pic.type = 3  # front cover
-            pic.mime = "image/jpeg"
+            pic.mime = "image/png" if is_png else "image/jpeg"
             pic.desc = "Cover"
             pic.data = cover_bytes
             flac.add_picture(pic)
             flac.save()
+        elif ext in {".m4a", ".mp4", ".m4b"}:
+            # MP4/M4A stores artwork in the ``covr`` atom; an ID3 APIC frame
+            # is not an MP4 box, so ``ID3(path)`` raised ID3NoHeaderError and
+            # covers were silently never embedded for m4a downloads.
+            from mutagen.mp4 import MP4, MP4Cover
+
+            audio = MP4(path)
+            fmt = MP4Cover.FORMAT_PNG if is_png else MP4Cover.FORMAT_JPEG
+            audio["covr"] = [MP4Cover(cover_bytes, imageformat=fmt)]
+            audio.save()
         else:
-            mime = (
-                "image/png" if cover_bytes[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
-            )
+            mime = "image/png" if is_png else "image/jpeg"
             tags = ID3(path)
             tags.delall("APIC")
             tags.add(

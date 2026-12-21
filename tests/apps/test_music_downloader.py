@@ -417,6 +417,48 @@ def test_write_tags_embeds_metadata_and_png_cover(tmp_path: Path) -> None:
     assert pictures[0].data == cover
 
 
+def test_write_tags_embeds_m4a_cover_in_covr_atom(tmp_path: Path) -> None:
+    """m4a artwork goes into ``covr``; ID3 APIC is not an MP4 box.
+
+    ``_write_tags`` used to route every non-flac file through ``ID3(path)``,
+    which raised ``ID3NoHeaderError`` on m4a and silently skipped the cover.
+    """
+    pytest.importorskip("mutagen")
+    from mutagen.mp4 import MP4, MP4Cover
+
+    audio = tmp_path / "song.m4a"
+    audio.write_bytes(_minimal_m4a_bytes())
+    cover = bytes([0xFF, 0xD8, 0xFF, 0xE0]) + b"fake-jpeg"
+
+    downloader._write_tags(
+        str(audio), Track(name="歌曲", artists="歌手", album="专辑"), cover
+    )
+
+    tags = MP4(str(audio)).tags
+    assert tags is not None
+    assert tags["©nam"] == ["歌曲"]
+    assert tags["©ART"] == ["歌手"]
+    assert tags["©alb"] == ["专辑"]
+    assert len(tags["covr"]) == 1
+    assert bytes(tags["covr"][0]) == cover
+    assert tags["covr"][0].imageformat == MP4Cover.FORMAT_JPEG
+
+
+def test_write_tags_embeds_m4a_png_cover_with_png_format(tmp_path: Path) -> None:
+    pytest.importorskip("mutagen")
+    from mutagen.mp4 import MP4, MP4Cover
+
+    audio = tmp_path / "song.m4a"
+    audio.write_bytes(_minimal_m4a_bytes())
+    png = bytes([0x89]) + b"PNG\r\n\x1a\n" + b"fake-png"
+
+    downloader._write_tags(str(audio), Track(name="S", artists="A"), png)
+
+    tags = MP4(str(audio)).tags
+    assert tags is not None
+    assert tags["covr"][0].imageformat == MP4Cover.FORMAT_PNG
+
+
 def test_write_tags_cover_failure_degrades_without_raising(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
