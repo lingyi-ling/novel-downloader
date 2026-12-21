@@ -6746,6 +6746,27 @@ def test_bridge_open_downloads_dir_reports_a_shell_failure(
     assert result["error"] == t("The system file manager could not open it")
 
 
+def test_bridge_music_note_survives_a_broken_registry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``music_note`` runs on every picker change; a throw must not reject."""
+    import novel_downloader.apps.desktop.webview_app as wa
+
+    def broken_note(_key: str) -> str:
+        raise RuntimeError("note exploded")
+
+    monkeypatch.setattr(
+        wa,
+        "_music_funcs",
+        lambda: {
+            "is_all_platforms": lambda _p: False,
+            "platform_note": broken_note,
+        },
+    )
+
+    assert wa.ApiBridge().music_note("netease") == ""
+
+
 def test_bridge_music_platforms_survive_a_broken_registry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

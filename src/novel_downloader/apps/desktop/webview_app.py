@@ -7007,9 +7007,13 @@ class ApiBridge:
         funcs = _music_funcs()
         if funcs is None:
             return ""
-        if funcs["is_all_platforms"](platform):
-            return t("Searches every platform at once and merges the results")
-        return str(funcs["platform_note"](str(platform or "")) or "")
+        try:
+            if funcs["is_all_platforms"](platform):
+                return t("Searches every platform at once and merges the results")
+            return str(funcs["platform_note"](str(platform or "")) or "")
+        except Exception:  # noqa: BLE001 - a hint must never break the page
+            logger.debug("Could not read the music platform note", exc_info=True)
+            return ""
 
     def music_search(
         self, platform: str, keyword: str, limit: int = 30
