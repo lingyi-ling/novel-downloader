@@ -4118,7 +4118,10 @@ $("#btn-m-retry").onclick = async () => {
     .map(it => {
       const key = music.batchKeys[it.index];
       if (key != null) return music.tracks.findIndex(tr => musicTrackKey(tr) === key);
-      return (music.batch && music.batch[it.index] != null) ? music.batch[it.index] : it.index;
+      // No key recorded (legacy batch) falls back to the submitted index; a
+      // batch discarded by a newer search maps to -1 instead of pointing at
+      // an unrelated row of the new list.
+      return (music.batch && music.batch[it.index] != null) ? music.batch[it.index] : -1;
     })
     .filter(i => i >= 0 && music.tracks[i]);
   if (!rows.length) { hideMusicFailures(); return; }
