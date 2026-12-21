@@ -304,6 +304,34 @@ def test_musicdl_to_track_handles_missing_identifier() -> None:
     assert track.artists == "Artist"
 
 
+def test_musicdl_to_track_coerces_non_string_fields_and_non_finite_duration() -> None:
+    """A vendor returning numbers/NaN must not break serialisation or sorting."""
+    provider = MusicdlProvider(key="migu")
+
+    track = provider._to_track(
+        _song_info(
+            identifier=123,
+            song_name=456,
+            singers=789,
+            album=0,
+            cover_url=None,
+            ext=7,
+            duration_s=float("nan"),
+        )
+    )
+
+    assert track.id == "123"
+    assert track.name == "456"
+    assert track.artists == "789"
+    assert track.album == "未知专辑"
+    assert track.cover_url == ""
+    assert track.ext == "7"
+    assert track.duration_s == 0
+
+    assert provider._to_track(_song_info(duration_s=float("inf"))).duration_s == 0
+    assert provider._to_track(_song_info(duration_s=-5)).duration_s == 0
+
+
 def test_musicdl_resolve_rejects_non_string_download_url() -> None:
     """``with_valid_download_url`` can be True for non-HTTP url shapes.
 

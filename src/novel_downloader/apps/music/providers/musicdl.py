@@ -10,6 +10,7 @@ v2.0 关键决策：
 
 import importlib
 import importlib.util
+import math
 import os
 import shutil
 import tempfile
@@ -204,12 +205,15 @@ def _to_duration_s(value):
     """各平台 duration_s 形态不一：int/float/"185"/"185.5"/"3:45"。
 
     解析失败（如 "3:45" 这种 mm:ss 形态）归 0——一行坏数据不能让整次
-    搜索结果列表全军覆没。
+    搜索结果列表全军覆没。NaN/负无穷也归 0，否则序列化层会拿到非法值。
     """
     try:
-        return int(float(value))
+        number = float(value)
     except (TypeError, ValueError, OverflowError):
         return 0
+    if not math.isfinite(number) or number <= 0:
+        return 0
+    return int(number)
 
 
 class _NullProgress:
@@ -360,15 +364,25 @@ class MusicdlProvider(MusicProvider):
         patched()
 
     def _to_track(self, info):
+        # Vendor fields are external data: a platform may return ``None``, a
+        # number or an object where a string is expected.  Coerce every text
+        # field so one odd row cannot fail ``track_dict``/``Track`` handling
+        # for the whole search response.
+        identifier = getattr(info, "identifier", None)
+        song_name = getattr(info, "song_name", None)
+        singers = getattr(info, "singers", None)
+        album = getattr(info, "album", None)
+        cover_url = getattr(info, "cover_url", None)
+        ext = getattr(info, "ext", None)
         return Track(
             provider=self.key,
-            id=str(info.identifier or info.song_name or ""),
-            name=info.song_name or "未知歌曲",
-            artists=info.singers or "未知歌手",
-            album=info.album or "未知专辑",
-            duration_s=_to_duration_s(info.duration_s),
-            cover_url=info.cover_url or "",
-            ext=(info.ext or "").lstrip("."),
+            id=str(identifier or song_name or ""),
+            name=str(song_name) if song_name else "未知歌曲",
+            artists=str(singers) if singers else "未知歌手",
+            album=str(album) if album else "未知专辑",
+            duration_s=_to_duration_s(getattr(info, "duration_s", None)),
+            cover_url=str(cover_url) if cover_url else "",
+            ext=str(ext).lstrip(".") if ext else "",
             extra={"info": info},
         )
 

@@ -84,3 +84,24 @@ def test_absolute_path_outside_roots_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(PlaylistTargetError):
         _resolve(root, str(outside))
+
+
+@pytest.mark.parametrize("value", ["a\x00b", "list\ud800", "x" * 2000, "bad\x01x"])
+def test_resolve_output_dir_rejects_unusable_paths_with_fixed_error(
+    tmp_path: Path, value: str
+) -> None:
+    """NUL/surrogates/controls must raise OutDirTargetError (a 400), not ValueError."""
+    from novel_downloader.apps.music.export_path import (
+        MSG_OUT_DIR_INVALID,
+        OutDirTargetError,
+        resolve_output_dir,
+    )
+
+    root = tmp_path / "music"
+    root.mkdir()
+
+    with pytest.raises(OutDirTargetError) as excinfo:
+        resolve_output_dir(value, base_dirs=[root], default_dir=root)
+
+    assert str(excinfo.value) == MSG_OUT_DIR_INVALID
+    assert value not in str(excinfo.value)

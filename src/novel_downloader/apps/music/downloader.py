@@ -171,6 +171,11 @@ def _fetch_cover(url: str) -> bytes | None:
         )
         if response.status_code != 200:
             return None
+        ctype = (response.headers.get("Content-Type") or "").lower()
+        # A CDN error page (HTML/JSON) is not cover art; embedding it would
+        # store a web page as the album picture.
+        if ctype.startswith("text/") or "html" in ctype or "json" in ctype:
+            return None
         declared = response.headers.get("Content-Length")
         if declared:
             try:
@@ -455,6 +460,12 @@ def _download_file(
                     )
                 # 服务端无视 Range 却回了 206 且内容从 0 开始：
                 # 分片作废整段重写，避免把完整文件拼到旧分片后面
+                refund(start)
+                start = 0
+            elif served is None and r.status_code == 206:
+                # A 206 without a usable Content-Range cannot prove the body
+                # starts at ``start``; appending it could corrupt the file.
+                # Treat it like a full restart instead of trusting the bytes.
                 refund(start)
                 start = 0
 
@@ -1151,8 +1162,8 @@ def human(size):
 #: 同一个上限，避免把超大文本塞进标签。
 MAX_LYRIC_BYTES = 1024 * 1024
 
-#: 支持内嵌歌词的容器（按扩展名分派）。
-_LYRIC_TAG_EXTS = frozenset({".mp3", ".flac", ".m4a"})
+#: 支持内嵌歌词的容器（按扩展名分派）。MP4 家族都走 ``©lyr`` 原子。
+_LYRIC_TAG_EXTS = frozenset({".mp3", ".flac", ".m4a", ".mp4", ".m4b"})
 
 #: 歌词文件可能带的字节序标记；UTF-32 必须排在 UTF-16 前面，因为它的
 #: 前两个字节与 UTF-16 的标记相同。``utf-16``/``utf-32`` 解码时自己会
@@ -1520,7 +1531,7 @@ def embedded_lyric(path):
             from mutagen.flac import FLAC
 
             return _vorbis_lyric(FLAC(path))
-        if ext == ".m4a":
+        if ext in {".m4a", ".mp4", ".m4b"}:
             from mutagen.mp4 import MP4
 
             return _mp4_lyric(MP4(path))

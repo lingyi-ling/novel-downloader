@@ -1311,6 +1311,28 @@ def test_download_file_restarts_when_206_serves_unrequested_range(
     assert isinstance(sent, dict) and sent.get("Range") == "bytes=512-"
 
 
+def test_download_file_restarts_when_206_has_no_content_range(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 206 without Content-Range cannot prove where the body starts."""
+    dest = tmp_path / "song.mp3"
+    part = tmp_path / "song.mp3.part"
+    part.write_bytes(b"A" * 512)
+    body = b"B" * 100
+    response = _StreamResponse(
+        status_code=206,
+        headers={"Content-Length": "100", "Content-Type": "audio/mpeg"},
+        chunks=(body,),
+    )
+    _install_fake_get(monkeypatch, [response])
+
+    size, resumed = downloader._download_file("http://fake.test/a.mp3", str(dest))
+
+    assert (size, resumed) == (100, 0)
+    assert dest.read_bytes() == body
+    assert not part.exists()
+
+
 def test_download_file_discards_oversized_part_on_416(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1577,6 +1599,21 @@ def test_fetch_cover_returns_the_body_within_the_cap(
     monkeypatch.setattr(downloader.requests, "get", lambda *a, **k: response)
 
     assert downloader._fetch_cover("http://fake.test/cover.jpg") == b"abcdef"
+
+
+@pytest.mark.parametrize(
+    "ctype", ["text/html; charset=utf-8", "application/json", "text/plain"]
+)
+def test_fetch_cover_rejects_error_pages(
+    monkeypatch: pytest.MonkeyPatch, ctype: str
+) -> None:
+    response = _CoverResponse(
+        [b"<html>expired</html>"], headers={"Content-Type": ctype}
+    )
+    monkeypatch.setattr(downloader.requests, "get", lambda *a, **k: response)
+
+    assert downloader._fetch_cover("http://fake.test/cover.jpg") is None
+    assert response.closed is True
 
 
 # ---------------------------------------------------------------------------

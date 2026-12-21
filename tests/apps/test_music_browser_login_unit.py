@@ -205,9 +205,15 @@ def test_start_timeout_raises(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) ->
 
     login = BrowserLogin(profile_dir=str(tmp_path / "profile"))
     monkeypatch.setattr(login, "_version", lambda: None)
+    closed: list[bool] = []
+    monkeypatch.setattr(login, "close", lambda: closed.append(True))
 
     with pytest.raises(BrowserLoginError, match="timed out"):
         login.start(timeout=2)
+
+    # The debug browser launched above must not be left running after a
+    # timeout: close() targets only this profile-specific instance.
+    assert closed == [True]
 
 
 # --------------------------------------------------------------------------- #

@@ -1948,8 +1948,25 @@ def _handle_watchlist_check(
     }
 
 
-#: Extensions the ``/downloads/music/<name>`` route may serve.
-_MUSIC_EXTS = frozenset({"mp3", "flac", "m4a", "aac", "ogg", "opus", "wav", "ape"})
+#: Extensions the ``/downloads/music/<path>`` route may serve.  Mirrors the
+#: audio containers the downloader can write (provider ``ext`` values).
+_MUSIC_EXTS = frozenset(
+    {
+        "mp3",
+        "flac",
+        "m4a",
+        "mp4",
+        "m4b",
+        "aac",
+        "aiff",
+        "alac",
+        "ogg",
+        "opus",
+        "wav",
+        "ape",
+        "wma",
+    }
+)
 
 #: Mirrors ``apps.api.schemas.MAX_MUSIC_TRACKS``.
 _MAX_MUSIC_TRACKS = 200

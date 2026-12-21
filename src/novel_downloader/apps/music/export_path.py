@@ -141,20 +141,30 @@ def playlist_keep_flags(paths: Iterable[object]) -> list[bool]:
     return flags
 
 
-def _resolve(path: Path) -> Path:
+def _resolve(
+    path: Path,
+    *,
+    error: type[ValueError] = PlaylistTargetError,
+    message: str = MSG_PLAYLIST_TARGET_INVALID,
+) -> Path:
     """``expanduser()`` + ``resolve()``; malformed paths are rejected."""
     try:
         return path.expanduser().resolve()
     except (OSError, RuntimeError, ValueError) as exc:
-        raise PlaylistTargetError(MSG_PLAYLIST_TARGET_INVALID) from exc
+        raise error(message) from exc
 
 
-def _unique_roots(base_dirs: Iterable[Path | str]) -> list[Path]:
+def _unique_roots(
+    base_dirs: Iterable[Path | str],
+    *,
+    error: type[ValueError] = PlaylistTargetError,
+    message: str = MSG_PLAYLIST_TARGET_INVALID,
+) -> list[Path]:
     roots: list[Path] = []
     for item in base_dirs:
         if item is None:
             continue
-        root = _resolve(Path(item))
+        root = _resolve(Path(item), error=error, message=message)
         if root not in roots:
             roots.append(root)
     return roots
@@ -247,25 +257,38 @@ def resolve_output_dir(
     :param base_dirs: directories writes are allowed to land in.
     :param default_dir: directory used when ``out_dir`` is empty; it is also
         treated as an allowed root.
-    :raises OutDirTargetError: when the path escapes every allowed root.
+    :raises OutDirTargetError: when the path escapes every allowed root or
+        cannot be represented by the filesystem.
     :return: the resolved, confined output directory.
     """
-    roots = _unique_roots(base_dirs)
-    default_root = _resolve(Path(default_dir))
+    roots = _unique_roots(
+        base_dirs, error=OutDirTargetError, message=MSG_OUT_DIR_INVALID
+    )
+    default_root = _resolve(
+        Path(default_dir), error=OutDirTargetError, message=MSG_OUT_DIR_INVALID
+    )
     if default_root not in roots:
         roots.append(default_root)
 
     text = (out_dir or "").strip()
     if not text:
         return default_root
+    if len(text) > MAX_PLAYLIST_PATH_LENGTH or _UNSAFE_PATH_CHARS.search(text):
+        # Same pre-flight as the playlist target: NUL/lone surrogates make
+        # ``Path``/``resolve`` raise ``ValueError`` and controls make no
+        # legitimate directory name.  The fixed message never echoes it.
+        raise OutDirTargetError(MSG_OUT_DIR_INVALID)
 
-    candidate = Path(text).expanduser()
-    if not candidate.is_absolute():
-        # Relative output directories are relative to the configured music
-        # directory, never to the daemon's current working directory.
-        candidate = default_root / candidate
+    try:
+        candidate = Path(text).expanduser()
+        if not candidate.is_absolute():
+            # Relative output directories are relative to the configured music
+            # directory, never to the daemon's current working directory.
+            candidate = default_root / candidate
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise OutDirTargetError(MSG_OUT_DIR_INVALID) from exc
 
-    resolved = _resolve(candidate)
+    resolved = _resolve(candidate, error=OutDirTargetError, message=MSG_OUT_DIR_INVALID)
     if not any(_within(resolved, root) for root in roots):
         raise OutDirTargetError(MSG_OUT_DIR_INVALID)
     return resolved

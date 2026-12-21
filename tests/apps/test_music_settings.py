@@ -138,3 +138,42 @@ def test_a_blank_or_non_string_out_dir_falls_back_to_the_default(
     assert (
         music_settings.load_settings()["out_dir"] == music_settings._DEFAULTS["out_dir"]
     )
+
+
+@pytest.mark.parametrize(
+    "key", ["embed_tags", "embed_cover", "save_lyric", "split_folder", "skip_existing"]
+)
+@pytest.mark.parametrize("value", ["false", "true", 1, 0, None, [], {}])
+def test_non_boolean_switches_fall_back_to_their_defaults(
+    settings_path: Path, key: str, value: object
+) -> None:
+    """``bool("false")`` is True: junk must not flip a switch or crash readers."""
+    settings_path.write_text(json.dumps({key: value}), encoding="utf-8")
+
+    loaded = music_settings.load_settings()
+
+    assert loaded[key] is music_settings._DEFAULTS[key]
+
+
+@pytest.mark.parametrize("value", [0, -3, 10_000, "many", None, True, 2.5])
+def test_workers_is_normalised_to_a_bounded_integer(
+    settings_path: Path, value: object
+) -> None:
+    settings_path.write_text(json.dumps({"workers": value}), encoding="utf-8")
+
+    workers = music_settings.load_settings()["workers"]
+
+    assert isinstance(workers, int) and not isinstance(workers, bool)
+    assert 1 <= workers <= music_settings.MAX_WORKERS
+
+
+def test_save_normalises_values_before_writing(settings_path: Path) -> None:
+    music_settings.save_settings(
+        {"embed_tags": "false", "workers": 999, "level": "LOSSY", "out_dir": "  "}
+    )
+
+    stored = json.loads(settings_path.read_text(encoding="utf-8"))
+    assert stored["embed_tags"] is True
+    assert stored["workers"] == music_settings.MAX_WORKERS
+    assert stored["level"] == "exhigh"
+    assert stored["out_dir"] == music_settings._DEFAULTS["out_dir"]

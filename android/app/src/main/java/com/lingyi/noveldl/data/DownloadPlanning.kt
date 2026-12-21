@@ -139,9 +139,19 @@ fun encodeDownloadPathSegment(raw: String): String {
     return out.toString()
 }
 
-/** MIME type for the file extensions exposed by the history endpoint. */
+/** MIME type for the file extensions exposed by the history/music endpoints. */
 fun mimeTypeForExtension(ext: String): String? = when (ext.trim().lowercase()) {
     "txt" -> "text/plain"
     "epub" -> "application/epub+zip"
+    "mp3" -> "audio/mpeg"
+    "flac" -> "audio/flac"
+    "m4a", "mp4", "m4b" -> "audio/mp4"
+    "aac" -> "audio/aac"
+    "ogg" -> "audio/ogg"
+    "opus" -> "audio/opus"
+    "wav" -> "audio/wav"
+    "ape" -> "audio/ape"
+    "aiff" -> "audio/aiff"
+    "wma" -> "audio/x-ms-wma"
     else -> null
 }

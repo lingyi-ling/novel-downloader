@@ -196,6 +196,49 @@ def test_load_cookies_survives_corrupt_file(tmp_path: Path) -> None:
     assert client.logged_in is False
 
 
+def test_load_cookies_ignores_oversized_file_and_non_string_values(
+    tmp_path: Path,
+) -> None:
+    cookie_file = tmp_path / "cookies.json"
+    cookie_file.write_text(
+        json.dumps({"MUSIC_U": "x" * (weapi._MAX_COOKIE_FILE_BYTES + 10)}),
+        encoding="utf-8",
+    )
+    assert NeteaseClient(cookie_file=str(cookie_file)).logged_in is False
+
+    cookie_file.write_text(json.dumps({"MUSIC_U": 123, "good": "ok"}), encoding="utf-8")
+    client = NeteaseClient(cookie_file=str(cookie_file))
+    assert client.s.cookies.get("MUSIC_U") is None
+    assert client.s.cookies.get("good") == "ok"
+
+
+def test_login_by_cookie_failure_keeps_previous_session(
+    tmp_path: Path,
+) -> None:
+    """Pasting an expired cookie must not destroy an already-valid login."""
+    cookie_file = tmp_path / "cookies.json"
+    client = NeteaseClient(cookie_file=str(cookie_file))
+    client.s.cookies.set("MUSIC_U", "old-valid", domain=".music.163.com")
+    client.save_cookies()
+
+    session = FakeSession(
+        [
+            FakeResponse({"code": 200, "account": None}),
+            FakeResponse({"code": 200, "account": None}),
+        ]
+    )
+    client.s = session  # type: ignore[assignment]
+    client.s.cookies.set("MUSIC_U", "old-valid", domain=".music.163.com")
+
+    with pytest.raises(NeteaseError, match="Cookie is invalid or expired"):
+        client.login_by_cookie("MUSIC_U=expired-new")
+
+    assert client.logged_in is True
+    assert client.s.cookies.get("MUSIC_U") == "old-valid"
+    stored = json.loads(cookie_file.read_text(encoding="utf-8"))
+    assert stored["MUSIC_U"] == "old-valid"
+
+
 def test_clear_cookies_removes_file(tmp_path: Path) -> None:
     cookie_file = tmp_path / "cookies.json"
     client = NeteaseClient(cookie_file=str(cookie_file))
@@ -773,3 +816,21 @@ def test_track_no_tolerates_unparsable_values() -> None:
     assert track_no({"no": "1e3"}) == 0  # int() 拒绝指数记法字符串
     assert track_no({"no": object()}) == 0
     assert track_no({"no": float("nan")}) == 0
+
+
+def test_track_accessors_tolerate_malformed_api_rows() -> None:
+    """One malformed row (strings/None/NaN/wrong types) must not abort a search."""
+    bad_duration = {"dt": "oops"}
+    assert track_duration(bad_duration) == 0
+    assert track_duration({"dt": float("nan")}) == 0
+    assert track_duration({"dt": float("inf")}) == 0
+    assert track_duration({"dt": -1000}) == 0
+    assert track_duration({"dt": "123000"}) == 123
+
+    assert track_artists({"ar": None}) == "未知歌手"
+    assert track_artists({"ar": "not-a-list"}) == "未知歌手"
+    assert track_artists({"ar": [{"name": None}, "x", {"name": "A"}]}) == "A"
+    assert track_album({"al": None}) == "未知专辑"
+    assert track_cover({"al": "bad"}) == ""
+    assert track_name(None) == "未知歌曲"
+    assert track_no(None) == 0

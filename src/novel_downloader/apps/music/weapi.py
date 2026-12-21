@@ -51,6 +51,11 @@ LEVELS = {
     "hires": "Hi-Res",
 }
 
+#: Cookie files hold a handful of short session strings; anything larger is
+#: corruption (or a file this version does not understand) and must not be
+#: read whole into memory.
+_MAX_COOKIE_FILE_BYTES = 256 * 1024
+
 
 def _aes_encrypt(text, key):
     """AES-128-CBC 加密后 base64。"""
@@ -108,18 +113,34 @@ class NeteaseClient:
     # ---------- 会话持久化 ----------
 
     def load_cookies(self):
-        if self.cookie_file and os.path.exists(self.cookie_file):
-            try:
-                with open(self.cookie_file, encoding="utf-8") as f:
-                    for k, v in json.load(f).items():
-                        self.s.cookies.set(k, v, domain=".music.163.com")
-            except Exception:
-                pass
+        """Read the persisted cookie map; any defect leaves the session empty.
+
+        The file is bounded like the music settings/credentials files: a huge
+        or non-object document is treated as absent instead of being loaded
+        whole.  A UTF-8 BOM is tolerated (Windows editors add one).
+        """
+        if not (self.cookie_file and os.path.exists(self.cookie_file)):
+            return
+        try:
+            with open(self.cookie_file, "rb") as f:
+                raw = f.read(_MAX_COOKIE_FILE_BYTES + 1)
+            if len(raw) > _MAX_COOKIE_FILE_BYTES:
+                return
+            data = json.loads(raw.decode("utf-8-sig"))
+            if not isinstance(data, dict):
+                return
+            for k, v in data.items():
+                if isinstance(k, str) and isinstance(v, str) and k:
+                    self.s.cookies.set(k, v, domain=".music.163.com")
+        except Exception:
+            pass
 
     def save_cookies(self):
         """把会话 Cookie 落盘（含 MUSIC_U 登录凭证）。
 
-        写入失败时清掉 ``.tmp`` 残留，避免半截明文留在盘上。
+        写入失败时清掉 ``.tmp`` 残留，避免半截明文留在盘上。临时文件名带
+        进程/线程标识：两个并发保存不会互相覆盖同一个 ``.tmp`` 再把半截
+        内容替换到正式文件上。
         """
         if not self.cookie_file:
             return
@@ -315,6 +336,10 @@ class NeteaseClient:
         网易云对第三方扫码登录启用了行为验证风控（8821），扫码不可用，
         故改为复用浏览器里已登录的会话。接受整串 Cookie，也接受只粘贴
         MUSIC_U 的值。校验通过后落盘保存。
+
+        校验失败时恢复原有会话而不是清空：用户可能已经有一个有效登录态，
+        粘贴了过期的 Cookie 不应该把旧登录态和磁盘上的 cookie 文件一起
+        毁掉。
         """
         text = (text or "").strip()
         if not text:
@@ -322,6 +347,7 @@ class NeteaseClient:
         if "MUSIC_U" not in text:
             # 只给了 MUSIC_U 的值
             text = "MUSIC_U=" + text
+        previous = {c.name: c.value for c in self.s.cookies if getattr(c, "name", "")}
         n = 0
         for part in text.split(";"):
             part = part.strip()
@@ -333,11 +359,12 @@ class NeteaseClient:
                 self.s.cookies.set(k, v, domain=".music.163.com")
                 n += 1
         if not self.s.cookies.get("MUSIC_U"):
+            self._restore_cookies(previous)
             raise NeteaseError(t("Could not parse MUSIC_U from the input"))
         try:
             account, profile = self.account()
         except Exception as e:
-            self.clear_cookies()
+            self._restore_cookies(previous)
             # ``e`` often is a requests error whose text embeds the failing
             # URL (possibly with userinfo/query credentials). Keep the cause
             # for debugging but give it a sanitized message, so neither the
@@ -345,7 +372,7 @@ class NeteaseClient:
             cause = NeteaseError(sanitize_reason(e))
             raise NeteaseError(f"校验登录态失败：{cause}") from cause
         if not account:
-            self.clear_cookies()
+            self._restore_cookies(previous)
             raise NeteaseError(
                 t(
                     "Cookie is invalid or expired; make sure it was copied "
@@ -354,6 +381,12 @@ class NeteaseClient:
             )
         self.save_cookies()
         return account, profile, n
+
+    def _restore_cookies(self, previous):
+        """Restore the jar to *previous* (the snapshot before a failed login)."""
+        self.s.cookies.clear()
+        for name, value in previous.items():
+            self.s.cookies.set(name, value, domain=".music.163.com")
 
     # ---------- 歌单 ----------
 
@@ -447,41 +480,67 @@ class NeteaseClient:
     def lyric(self, sid):
         """返回 (原文歌词, 翻译歌词)，均为 LRC 文本。"""
         j = self.post_weapi("song/lyric", {"id": sid, "lv": -1, "kv": -1, "tv": -1})
-        return (j.get("lrc") or {}).get("lyric", ""), (j.get("tlyric") or {}).get(
-            "lyric", ""
-        )
+        lrc = j.get("lrc") if isinstance(j, dict) else None
+        tlyric = j.get("tlyric") if isinstance(j, dict) else None
+        original = lrc.get("lyric") if isinstance(lrc, dict) else ""
+        translated = tlyric.get("lyric") if isinstance(tlyric, dict) else ""
+        return original or "", translated or ""
 
 
 # ---------- 歌曲字段读取（网易云字段名不直观，统一收口） ----------
 
 
+def _mapping(value):
+    """Return *value* when it is a mapping, else an empty dict."""
+    return value if isinstance(value, dict) else {}
+
+
 def track_name(t):
-    return t.get("name") or "未知歌曲"
+    return _mapping(t).get("name") or "未知歌曲"
 
 
 def track_artists(t):
-    ars = t.get("ar") or t.get("artists") or []
-    names = [a.get("name") for a in ars if a.get("name")]
+    data = _mapping(t)
+    ars = data.get("ar") or data.get("artists") or []
+    if not isinstance(ars, list):
+        ars = []
+    names = [
+        str(a.get("name"))
+        for a in ars
+        if isinstance(a, dict) and a.get("name") not in (None, "")
+    ]
     return " / ".join(names) if names else "未知歌手"
 
 
 def track_album(t):
-    al = t.get("al") or t.get("album") or {}
+    al = _mapping(_mapping(t).get("al") or _mapping(t).get("album"))
     return al.get("name") or "未知专辑"
 
 
 def track_cover(t):
-    al = t.get("al") or t.get("album") or {}
+    al = _mapping(_mapping(t).get("al") or _mapping(t).get("album"))
     return al.get("picUrl") or ""
 
 
 def track_duration(t):
-    ms = t.get("dt") or t.get("duration") or 0
-    return ms // 1000
+    """Duration in whole seconds; malformed/non-finite values become 0.
+
+    The API normally sends milliseconds as an int, but one bad row (a string,
+    ``None``, a negative/NaN number) must not abort the whole search list.
+    """
+    data = _mapping(t)
+    ms = data.get("dt") or data.get("duration") or 0
+    try:
+        value = float(ms)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    if not (value > 0) or value == float("inf"):
+        return 0
+    return int(value // 1000)
 
 
 def track_no(t):
-    no = t.get("no")
+    no = _mapping(t).get("no")
     try:
         return int(no) if no else 0
     except (TypeError, ValueError):

@@ -9,6 +9,7 @@ v2.1 关键决策：
 import contextlib
 import json
 import os
+import threading
 
 from ..paths import creds_file
 
@@ -16,6 +17,11 @@ _FILE = str(creds_file())
 
 #: Credentials are a handful of small JSON blobs; anything larger is corruption.
 MAX_CREDS_BYTES = 256 * 1024
+
+#: Serialises read-merge-write within one process: two concurrent saves used
+#: to share one ``.tmp`` name and could replace the file with a truncated
+#: blend of both payloads.
+_WRITE_LOCK = threading.RLock()
 
 
 def load():
@@ -46,29 +52,32 @@ def set(key, data):
     """写入或清除某平台凭据（data 为空则清除）。
 
     凭据是敏感数据：写入失败时清掉 ``.tmp`` 残留，避免半截明文留在盘上。
+    读-改-写全程持有进程内锁，临时文件带进程/线程标识，并发保存不会互相
+    覆盖同一个 ``.tmp``。
     """
-    all_ = load()
-    if data:
-        all_[key] = data
-    else:
-        all_.pop(key, None)
-    tmp = _FILE + ".tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(all_, f, ensure_ascii=False, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        # 里面存着平台登录凭据（TIDAL token、站点 cookies），落盘前收紧到
-        # 仅属主可读写——与 weapi.save_cookies / cookie_io.write_cookie_items
-        # 保持一致（Windows 上 chmod 只能尽力而为，失败不影响保存）。
-        with contextlib.suppress(OSError):
-            os.chmod(tmp, 0o600)
-        os.replace(tmp, _FILE)
-    finally:
-        # os.replace 成功后 tmp 已不存在；失败时把半截明文清掉
-        with contextlib.suppress(OSError):
-            if os.path.exists(tmp):
-                os.remove(tmp)
+    with _WRITE_LOCK:
+        all_ = load()
+        if data:
+            all_[key] = data
+        else:
+            all_.pop(key, None)
+        tmp = _FILE + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(all_, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            # 里面存着平台登录凭据（TIDAL token、站点 cookies），落盘前收紧到
+            # 仅属主可读写——与 weapi.save_cookies / cookie_io.write_cookie_items
+            # 保持一致（Windows 上 chmod 只能尽力而为，失败不影响保存）。
+            with contextlib.suppress(OSError):
+                os.chmod(tmp, 0o600)
+            os.replace(tmp, _FILE)
+        finally:
+            # os.replace 成功后 tmp 已不存在；失败时把半截明文清掉
+            with contextlib.suppress(OSError):
+                if os.path.exists(tmp):
+                    os.remove(tmp)
 
 
 def clear(key):

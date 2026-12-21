@@ -91,28 +91,66 @@ AUDIO_LEVELS: tuple[str, ...] = (
 )
 
 
-def load_settings() -> dict[str, Any]:
-    """Return stored settings merged over the defaults.
+#: Boolean switches stored in the settings file.  Every one is normalized to a
+#: real JSON boolean: a hand-edited ``"false"`` or ``1`` must not truthy-coerce
+#: a feature on (``bool("false") is True``) or make a switch crash callers.
+_BOOL_KEYS: tuple[str, ...] = (
+    "embed_tags",
+    "embed_cover",
+    "save_lyric",
+    "embed_lyric",
+    "split_folder",
+    "skip_existing",
+)
 
-    ``embed_lyric`` is normalized to a real boolean: a corrupted or
-    hand-edited value degrades to its default (off) instead of being
-    truthy-coerced into enabling the feature.  ``level`` is validated against
-    :data:`AUDIO_LEVELS` for the same reason: a junk value would be sent to
-    every provider's resolve call and silently downgrade every track, and a
-    blank ``out_dir`` would make downloads land in the current working
-    directory instead of the default music folder.
-    """
-    data: dict[str, Any] = dict(_DEFAULTS)
-    path: Path = settings_file()
-    if path.is_file():
-        data.update(_read_stored(path))
-    data["embed_lyric"] = _as_bool(data.get("embed_lyric"), False)
+#: Upper bound for ``workers``: each worker downloads one track concurrently;
+#: a huge hand-edited value would open that many connections/sockets.
+MAX_WORKERS = 16
+
+
+def _normalize(data: dict[str, Any]) -> dict[str, Any]:
+    """Coerce the known keys to their documented types; junk keeps defaults."""
+    for key in _BOOL_KEYS:
+        default = bool(_DEFAULTS[key])
+        data[key] = _as_bool(data.get(key), default)
     level = str(data.get("level") or "").strip().lower()
     data["level"] = level if level in AUDIO_LEVELS else _DEFAULTS["level"]
     out_dir = data.get("out_dir")
     if not isinstance(out_dir, str) or not out_dir.strip():
         data["out_dir"] = _DEFAULTS["out_dir"]
+    workers = data.get("workers")
+    if isinstance(workers, bool):
+        workers = None
+    elif isinstance(workers, str):
+        try:
+            workers = int(workers.strip())
+        except ValueError:
+            workers = None
+    elif isinstance(workers, float):
+        workers = int(workers) if workers.is_integer() else None
+    elif not isinstance(workers, int):
+        workers = None
+    data["workers"] = (
+        max(1, min(workers, MAX_WORKERS)) if workers is not None else DEFAULT_WORKERS
+    )
     return data
+
+
+def load_settings() -> dict[str, Any]:
+    """Return stored settings merged over the defaults.
+
+    Every known key is normalized: booleans must be real booleans, ``level``
+    must be one of :data:`AUDIO_LEVELS`, ``out_dir`` must be a non-blank string
+    and ``workers`` must be an integer in ``1..MAX_WORKERS``.  A corrupted or
+    hand-edited value degrades to its default instead of being forwarded to
+    providers (a junk level would silently downgrade every track, a blank
+    ``out_dir`` would write into the process working directory).
+    """
+    data: dict[str, Any] = dict(_DEFAULTS)
+    path: Path = settings_file()
+    if path.is_file():
+        data.update(_read_stored(path))
+    return _normalize(data)
 
 
 def save_settings(values: dict[str, Any]) -> None:
@@ -121,11 +159,14 @@ def save_settings(values: dict[str, Any]) -> None:
     The read-merge-write happens under a process-wide lock, and the payload is
     written to a sibling temporary file that is fsynced and then moved into
     place.  A failed or interrupted save therefore leaves the previous file
-    intact instead of truncating it.
+    intact instead of truncating it.  Known keys are normalized before writing
+    so one client cannot persist a value every other reader has to defend
+    against.
     """
     with _WRITE_LOCK:
         current = load_settings()
         current.update(values)
+        current = _normalize(current)
         path = settings_file()
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(current, ensure_ascii=False, indent=2) + "\n"

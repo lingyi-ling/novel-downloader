@@ -145,6 +145,10 @@ class DownloadPlanningTest {
         assertEquals("text/plain", mimeTypeForExtension("txt"))
         assertEquals("text/plain", mimeTypeForExtension("TXT"))
         assertEquals("application/epub+zip", mimeTypeForExtension("epub"))
+        assertEquals("audio/mpeg", mimeTypeForExtension("mp3"))
+        assertEquals("audio/flac", mimeTypeForExtension("FLAC"))
+        assertEquals("audio/mp4", mimeTypeForExtension("m4a"))
+        assertEquals("audio/mp4", mimeTypeForExtension("mp4"))
         assertNull(mimeTypeForExtension("pdf"))
         assertNull(mimeTypeForExtension(""))
     }

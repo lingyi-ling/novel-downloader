@@ -106,6 +106,11 @@ class BrowserLogin:
             if v:
                 return v.get("Browser")
             time.sleep(1)
+        # Do not leave the debug browser we just launched running in the
+        # background after reporting failure: close() is safe to call (it
+        # only targets the profile-specific instance) and is the same cleanup
+        # the caller would do on success.
+        self.close()
         raise BrowserLoginError(
             t("Browser start timed out; the debug port never came up")
         )
