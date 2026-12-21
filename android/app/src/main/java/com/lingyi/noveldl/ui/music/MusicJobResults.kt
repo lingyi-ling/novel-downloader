@@ -71,9 +71,10 @@ object MusicJobResults {
      * Local paths written by [results], keyed like [trackKey].
      *
      * The engine emits one result per submitted track, sorted by the original
-     * index, so result `i` belongs to `chosen[i]`. Only successful results
-     * with a non-blank path are kept; everything else leaves the track
-     * untouched (and therefore not exportable).
+     * index, so result `i` belongs to `chosen[i]`. Both `ok` and `skip` count:
+     * `skip` means the file already existed at [MusicJobResult.path], so the
+     * track is just as exportable as a fresh download. Results without a
+     * non-blank path (or `fail`) leave the track untouched.
      */
     fun pathsByTrack(
         chosen: List<MusicTrack>,
@@ -83,7 +84,7 @@ object MusicJobResults {
         val paths = LinkedHashMap<String, String>()
         chosen.forEachIndexed { index, track ->
             val result = results.getOrNull(index) ?: return@forEachIndexed
-            if (result.status != "ok") return@forEachIndexed
+            if (result.status != "ok" && result.status != "skip") return@forEachIndexed
             val path = result.path.trim()
             if (path.isEmpty()) return@forEachIndexed
             paths[trackKey(track)] = path

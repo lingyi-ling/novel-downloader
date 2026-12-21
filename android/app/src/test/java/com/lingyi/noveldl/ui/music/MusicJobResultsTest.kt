@@ -92,6 +92,21 @@ class MusicJobResultsTest {
     }
 
     @Test
+    fun pathsByTrackKeepsSkippedTracksBecauseTheirFileExists() {
+        // `skip` means skip_existing found the file at result.path; the track
+        // is exportable just like a fresh download.
+        val paths = MusicJobResults.pathsByTrack(
+            listOf(track("1")),
+            listOf(result("skip", path = "/music/existing.mp3")),
+        )
+
+        assertEquals(
+            mapOf(MusicJobResults.trackKey(track("1")) to "/music/existing.mp3"),
+            paths,
+        )
+    }
+
+    @Test
     fun pathsByTrackIgnoresSuccessfulResultsWithoutAPath() {
         val paths = MusicJobResults.pathsByTrack(
             listOf(track("1")),
