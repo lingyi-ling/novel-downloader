@@ -1079,8 +1079,13 @@ async def test_rest_and_embedded_export_agree(
 
 @pytest.mark.asyncio
 async def test_rest_and_embedded_download_agree(
-    client: httpx.AsyncClient, music: MusicFixture
+    client: httpx.AsyncClient,
+    music: MusicFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The fake engine writes to ``/music/<n>.mp3``; pin the embedded default
+    # music directory to that root so the loopback URL can be derived.
+    monkeypatch.setattr(eserver, "_music_export_dir", lambda: Path("/music"))
     body = {
         "platform": "netease",
         "tracks": [{"provider": "netease", "id": "1", "name": "Song", "artists": "A"}],

@@ -538,21 +538,77 @@ def test_missing_extras_answer_503(monkeypatch: pytest.MonkeyPatch) -> None:
     assert err.value.status == 503
 
 
-def test_results_carry_a_loopback_download_url(music: SimpleNamespace) -> None:
+def test_results_carry_a_loopback_download_url(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
     """The Kotlin client hands this URL to DownloadManager."""
+    root = tmp_path / "music"
+    monkeypatch.setattr(eserver, "_music_export_dir", lambda: root)
+    nested = root / "Artist" / "Album" / "a.mp3"
+
     item = eserver._music_result_item(
-        SimpleNamespace(status="ok", reason="", path="/tmp/music/a.mp3", bytes_=3)
+        SimpleNamespace(status="ok", reason="", path=str(nested), bytes_=3)
     )
 
-    assert item["download_url"] == "/downloads/music/a.mp3"
+    assert item["download_url"] == "/downloads/music/Artist/Album/a.mp3"
 
 
-def test_results_without_an_audio_extension_have_no_url() -> None:
+def test_results_outside_the_music_dir_have_no_url(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    root = tmp_path / "music"
+    monkeypatch.setattr(eserver, "_music_export_dir", lambda: root)
+
     item = eserver._music_result_item(
-        SimpleNamespace(status="ok", reason="", path="/tmp/music/notes.txt", bytes_=3)
+        SimpleNamespace(
+            status="ok",
+            reason="",
+            path=str(tmp_path / "elsewhere" / "a.mp3"),
+            bytes_=3,
+        )
     )
 
     assert item["download_url"] == ""
+
+
+def test_results_without_an_audio_extension_have_no_url(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    root = tmp_path / "music"
+    monkeypatch.setattr(eserver, "_music_export_dir", lambda: root)
+
+    item = eserver._music_result_item(
+        SimpleNamespace(status="ok", reason="", path=str(root / "notes.txt"), bytes_=3)
+    )
+
+    assert item["download_url"] == ""
+
+
+def test_music_serve_path_accepts_nested_paths_and_rejects_escapes(
+    tmp_path: Any,
+) -> None:
+    root = tmp_path / "music"
+    nested = root / "Artist" / "Album" / "a.mp3"
+    nested.parent.mkdir(parents=True)
+    nested.write_bytes(b"mp3")
+
+    assert (
+        eserver._resolve_music_download_file(root, "Artist/Album/a.mp3")
+        == nested.resolve()
+    )
+    for bad in (
+        "",
+        "/Artist/Album/a.mp3",
+        "Artist\\Album\\a.mp3",
+        "../secret.mp3",
+        "Artist/../../secret.mp3",
+        "Artist/./Album/a.mp3",
+        "Artist//Album/a.mp3",
+        "Artist/Album/a.txt",
+        "C:/secret.mp3",
+        "Artist/Album/a.mp3\x00",
+    ):
+        assert eserver._resolve_music_download_file(root, bad) is None, bad
 
 
 def test_music_serve_path_cannot_escape_the_music_folder() -> None:

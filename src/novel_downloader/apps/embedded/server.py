@@ -2572,6 +2572,34 @@ def _music_track_payload(track: Any) -> dict[str, Any]:
     return track_dict(track)
 
 
+def _music_download_relpath(raw_path: str) -> str:
+    """Relative path below the embedded music directory for ``raw_path``.
+
+    The downloader writes ``<out_dir>/<artist>/<album>/<stem>.<ext>`` by
+    default, while ``/downloads/music/<path>`` serves files below
+    ``<output_dir>/music``.  The old code kept only the basename, so a track
+    in an artist/album subfolder turned into a 404 when Android's
+    DownloadManager fetched it.  Only paths that resolve inside the default
+    music directory are exposed; anything else (a caller-supplied out_dir, a
+    symlink escape, a non-audio suffix) gets no URL.
+    """
+    if not raw_path:
+        return ""
+    try:
+        base = _music_export_dir().resolve()
+        candidate = Path(raw_path).resolve()
+        relative = candidate.relative_to(base)
+    except (OSError, RuntimeError, ValueError):
+        return ""
+    if not relative.parts:
+        return ""
+    name = relative.name
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if not name or ext not in _MUSIC_EXTS:
+        return ""
+    return relative.as_posix()
+
+
 def _music_result_item(result: Any) -> dict[str, Any]:
     """Serialise one per-track download result for the wire.
 
@@ -2584,14 +2612,8 @@ def _music_result_item(result: Any) -> dict[str, Any]:
     from novel_downloader.apps.music.serialize import sanitize_reason
 
     raw_path = str(getattr(result, "path", "") or "")
-    download_url = ""
-    if raw_path:
-        name = Path(raw_path).name
-        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-        if name and ext in _MUSIC_EXTS:
-            # The Kotlin client hands this to DownloadManager, which can only
-            # fetch over HTTP; the engine serves music/ through /downloads.
-            download_url = f"/downloads/music/{quote(name, safe='')}"
+    relative = _music_download_relpath(raw_path)
+    download_url = f"/downloads/music/{quote(relative, safe='/')}" if relative else ""
     return {
         "status": str(getattr(result, "status", "fail")),
         "reason": sanitize_reason(getattr(result, "reason", "")),
@@ -3303,6 +3325,33 @@ def _resolve_download_file(directory: Path, name: str) -> Path | None:
     return Path(resolved)
 
 
+def _resolve_music_download_file(directory: Path, relative: str) -> Path | None:
+    """Resolve a nested music download path strictly below ``directory``.
+
+    The music engine writes ``<artist>/<album>/<stem>.<ext>`` by default, so
+    ``/downloads/music/`` must accept a relative path with subdirectories.
+    Reject absolute paths, backslashes, empty/``.``/``..`` segments, NULs and
+    drive/ADS colons before the containment check in
+    :func:`_resolve_download_file`; the last segment must carry an audio
+    suffix from :data:`_MUSIC_EXTS`.
+    """
+    if (
+        not relative
+        or relative.startswith("/")
+        or "\\" in relative
+        or "\x00" in relative
+    ):
+        return None
+    parts = relative.split("/")
+    if any(part in ("", ".", "..") or ":" in part for part in parts):
+        return None
+    name = parts[-1]
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if not name or ext not in _MUSIC_EXTS:
+        return None
+    return _resolve_download_file(directory, relative)
+
+
 # ---------------------------------------------------------------------------
 # HTTP handler
 # ---------------------------------------------------------------------------
@@ -3628,11 +3677,7 @@ class _Handler(BaseHTTPRequestHandler):
         root = _output_dir()
         if prefix == "music":
             safe = Path(rest).name
-            ext = safe.rsplit(".", 1)[-1].lower() if "." in safe else ""
-            if not safe or ext not in _MUSIC_EXTS:
-                self._send_json({"detail": "Not Found"}, 404)
-                return
-            path = _resolve_download_file(root / "music", safe)
+            path = _resolve_music_download_file(root / "music", rest)
         else:
             safe = Path(decoded).name
             ext = safe.rsplit(".", 1)[-1].lower() if "." in safe else ""

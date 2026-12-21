@@ -4,6 +4,23 @@ import android.content.Context
 import com.lingyi.noveldl.data.HistoryDownloader
 import com.lingyi.noveldl.data.HistoryFile
 import com.lingyi.noveldl.data.MusicJobResult
+import java.net.URLDecoder
+
+/**
+ * File name to show in the public Downloads folder for a music result.
+ *
+ * The engine percent-encodes every path segment (CJK titles become
+ * ``%E6%99%B4...``), so the raw URL leaf cannot be used as a display name.
+ * Decode the last segment, dropping any query/fragment first; malformed
+ * escapes fall back to the raw leaf instead of throwing.
+ */
+internal fun musicDownloadFileName(downloadUrl: String): String {
+    val leaf = downloadUrl
+        .substringBefore('?')
+        .substringBefore('#')
+        .substringAfterLast('/')
+    return runCatching { URLDecoder.decode(leaf, "UTF-8") }.getOrDefault(leaf)
+}
 
 /**
  * Saves an engine-produced track through the system DownloadManager, i.e. into
@@ -16,7 +33,7 @@ import com.lingyi.noveldl.data.MusicJobResult
 class DownloadManagerMusicSaver(private val context: Context) : MusicFileSaver {
 
     override fun save(result: MusicJobResult): Result<Unit> {
-        val name = result.download_url.substringAfterLast('/')
+        val name = musicDownloadFileName(result.download_url)
         return HistoryDownloader.enqueue(
             context,
             HistoryFile(

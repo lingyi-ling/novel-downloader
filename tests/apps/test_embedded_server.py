@@ -1032,6 +1032,34 @@ def test_head_download_has_no_body(running_server: SimpleNamespace) -> None:
     conn.close()
 
 
+def test_music_download_serves_artist_album_subfolders(
+    running_server: SimpleNamespace,
+) -> None:
+    """The engine writes artist/album subfolders; Android fetches via this URL."""
+    nested = running_server.home / "downloads" / "music" / "Artist" / "Album"
+    nested.mkdir(parents=True)
+    (nested / "a.mp3").write_bytes(b"mp3-data")
+
+    conn = http.client.HTTPConnection("127.0.0.1", _port, timeout=10)
+    conn.request("GET", "/downloads/music/Artist/Album/a.mp3")
+    response = conn.getresponse()
+    body = response.read()
+    assert response.status == 200
+    assert body == b"mp3-data"
+    assert 'filename="a.mp3"' in response.headers["Content-Disposition"]
+    conn.close()
+
+
+def test_music_download_rejects_traversal(running_server: SimpleNamespace) -> None:
+    conn = http.client.HTTPConnection("127.0.0.1", _port, timeout=10)
+    conn.request("GET", "/downloads/music/..%2Fbook.txt")
+    response = conn.getresponse()
+    body = response.read()
+    assert response.status == 404
+    assert b"hello" not in body
+    conn.close()
+
+
 def test_malformed_content_length_returns_400(
     running_server: SimpleNamespace,
 ) -> None:
