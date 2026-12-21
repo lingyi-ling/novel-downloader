@@ -1102,6 +1102,40 @@ def test_export_m3u_platform_is_case_insensitive_and_aliased(
     assert engine.created == ["netease"]
 
 
+def test_export_m3u_accepts_all_platforms(monkeypatch, tmp_path) -> None:
+    """``--platform all`` must use the aggregate search, not reject ``all``.
+
+    Previously ``export-m3u --platform all`` failed with "Unknown music
+    platform: all" even though ``search`` and ``download`` accept it.
+    """
+    tracks = [_track(1, path="a.mp3")]
+    outcome = SimpleNamespace(
+        platform="netease",
+        ok=True,
+        count=1,
+        error="",
+        as_dict=lambda: {"platform": "netease", "ok": True, "count": 1, "error": ""},
+    )
+    calls: list[tuple[str, int]] = []
+
+    def fake_search_all(keyword: str, limit: int, *, show_status: bool):
+        calls.append((keyword, limit))
+        return tracks, 1, [outcome]
+
+    monkeypatch.setattr(music, "_search_all", fake_search_all)
+    engine = FakeEngine(settings={"out_dir": str(tmp_path)})
+
+    _run(
+        ["music", "export-m3u", "-k", "hello", "--platform", "all"],
+        monkeypatch,
+        engine,
+    )
+
+    assert calls == [("hello", 20)]
+    assert engine.export_calls
+    assert (tmp_path / "hello.m3u8").is_file()
+
+
 def test_export_m3u_without_local_paths_fails(monkeypatch, capsys) -> None:
     provider = FakeProvider([_track(1)])
     engine = FakeEngine(provider=provider)

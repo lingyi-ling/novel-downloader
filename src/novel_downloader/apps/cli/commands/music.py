@@ -1283,7 +1283,10 @@ class MusicExportM3uCmd(Command):
             "--platform",
             default="netease",
             metavar="KEY",
-            help=t("Music platform key (default: netease)."),
+            help=t(
+                "Music platform key, or 'all' to search every platform "
+                "(default: netease)."
+            ),
         )
         parser.add_argument(
             "--limit",
@@ -1310,9 +1313,19 @@ class MusicExportM3uCmd(Command):
         platform = _normalize_platform(engine, args.platform)
         limit = max(1, int(args.limit))
 
-        provider = _create_provider(engine, platform)
-        _print_platform_note(engine, platform)
-        tracks, _total = _search(engine, provider, keyword, limit, show_status=True)
+        if _is_all_platforms(platform):
+            tracks, _total, outcomes = _search_all(keyword, limit, show_status=True)
+            for outcome in outcomes:
+                if not outcome.ok:
+                    ui.warn(
+                        t("Platform {platform} failed: {error}").format(
+                            platform=outcome.platform, error=outcome.error
+                        )
+                    )
+        else:
+            provider = _create_provider(engine, platform)
+            _print_platform_note(engine, platform)
+            tracks, _total = _search(engine, provider, keyword, limit, show_status=True)
         if not tracks:
             ui.warn(t("No results found for '{keyword}'.").format(keyword=keyword))
             return

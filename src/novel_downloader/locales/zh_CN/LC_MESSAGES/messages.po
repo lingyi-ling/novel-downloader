@@ -1045,7 +1045,7 @@ msgstr "如果文件已存在则强制覆盖"
 #: src/novel_downloader/apps/cli/commands/follow.py:674
 #: src/novel_downloader/apps/cli/commands/music.py:628
 #: src/novel_downloader/apps/cli/commands/music.py:830
-#: src/novel_downloader/apps/cli/commands/music.py:1375
+#: src/novel_downloader/apps/cli/commands/music.py:1404
 #: src/novel_downloader/apps/cli/commands/sources.py:249
 #: src/novel_downloader/apps/cli/commands/storage.py:522
 msgid "Print machine-readable JSON on stdout and exit."
@@ -1651,7 +1651,7 @@ msgid ""
 msgstr "书籍 {book_id} 下载不完整：{total} 章中有 {failed} 章失败。"
 
 #: src/novel_downloader/apps/cli/commands/download.py:146
-#: src/novel_downloader/apps/cli/commands/music.py:1030
+#: src/novel_downloader/apps/cli/commands/music.py:1042
 #, python-brace-format
 msgid "Failed: {name} ({reason})"
 msgstr "失败：{name}（{reason}）"
@@ -2132,7 +2132,7 @@ msgid "List available music platforms."
 msgstr "列出可用的音乐平台。"
 
 #: src/novel_downloader/apps/cli/commands/music.py:643
-#: src/novel_downloader/apps/cli/commands/music.py:1396
+#: src/novel_downloader/apps/cli/commands/music.py:1425
 msgid "No music platforms are available."
 msgstr "没有可用的音乐平台。"
 
@@ -2141,7 +2141,7 @@ msgid "Music platforms"
 msgstr "音乐平台"
 
 #: src/novel_downloader/apps/cli/commands/music.py:651
-#: src/novel_downloader/apps/cli/commands/music.py:1482
+#: src/novel_downloader/apps/cli/commands/music.py:1511
 #: src/novel_downloader/apps/desktop/webview_app.py:1019
 msgid "Platform"
 msgstr "平台"
@@ -2171,7 +2171,7 @@ msgstr "音乐平台标识；用 'all' 搜索全部平台（默认：all）。"
 
 #: src/novel_downloader/apps/cli/commands/music.py:677
 #: src/novel_downloader/apps/cli/commands/music.py:789
-#: src/novel_downloader/apps/cli/commands/music.py:1282
+#: src/novel_downloader/apps/cli/commands/music.py:1297
 msgid "Maximum number of results (default: 20)."
 msgstr "最大结果数（默认：20）。"
 
@@ -2181,7 +2181,7 @@ msgstr "以 JSON 输出搜索结果并退出。"
 
 #: src/novel_downloader/apps/cli/commands/music.py:691
 #: src/novel_downloader/apps/cli/commands/music.py:838
-#: src/novel_downloader/apps/cli/commands/music.py:1295
+#: src/novel_downloader/apps/cli/commands/music.py:1310
 #: src/novel_downloader/apps/cli/commands/search.py:218
 #: src/novel_downloader/apps/cli/interactive.py:79
 msgid "No keyword entered."
@@ -2189,13 +2189,14 @@ msgstr "未输入任何关键字"
 
 #: src/novel_downloader/apps/cli/commands/music.py:739
 #: src/novel_downloader/apps/cli/commands/music.py:875
+#: src/novel_downloader/apps/cli/commands/music.py:1323
 #, python-brace-format
 msgid "Platform {platform} failed: {error}"
 msgstr "平台 {platform} 失败：{error}"
 
 #: src/novel_downloader/apps/cli/commands/music.py:747
 #: src/novel_downloader/apps/cli/commands/music.py:904
-#: src/novel_downloader/apps/cli/commands/music.py:1305
+#: src/novel_downloader/apps/cli/commands/music.py:1334
 #: src/novel_downloader/apps/cli/commands/search.py:413
 #: src/novel_downloader/apps/cli/commands/search.py:448
 #, python-brace-format
@@ -2204,7 +2205,7 @@ msgstr "未找到与 '{keyword}' 相关的结果。"
 
 #: src/novel_downloader/apps/cli/commands/music.py:751
 #: src/novel_downloader/apps/cli/commands/music.py:908
-#: src/novel_downloader/apps/cli/commands/music.py:1309
+#: src/novel_downloader/apps/cli/commands/music.py:1338
 #: src/novel_downloader/apps/cli/commands/search.py:452
 #, python-brace-format
 msgid "Found {count} result(s) for '{keyword}'."
@@ -2270,79 +2271,79 @@ msgstr "下载中"
 msgid "song"
 msgstr "歌曲"
 
-#: src/novel_downloader/apps/cli/commands/music.py:993
+#: src/novel_downloader/apps/cli/commands/music.py:1005
 #: src/novel_downloader/apps/cli/commands/update.py:394
 #, python-brace-format
 msgid "Download failed: {error}"
 msgstr "下载失败：{error}"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1035
+#: src/novel_downloader/apps/cli/commands/music.py:1047
 #, python-brace-format
 msgid "Done: {ok} succeeded, {skip} skipped, {fail} failed"
 msgstr "完成：成功 {ok} 首，跳过 {skip} 首，失败 {fail} 首"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1058
+#: src/novel_downloader/apps/cli/commands/music.py:1070
 #, python-brace-format
 msgid "Lyrics written: {count}"
 msgstr "已写入歌词：{count}"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1259
+#: src/novel_downloader/apps/cli/commands/music.py:1271
 msgid "Export search results to an M3U playlist (no downloading)."
 msgstr "将搜索结果导出为 M3U 歌单（不下载）。"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1268
+#: src/novel_downloader/apps/cli/commands/music.py:1280
 msgid "Keyword used to search for the tracks to add."
 msgstr "用于搜索待添加歌曲的关键词。"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1274
-msgid "Music platform key (default: netease)."
-msgstr "音乐平台标识（默认：netease）。"
-
 #: src/novel_downloader/apps/cli/commands/music.py:1287
+msgid "Music platform key, or 'all' to search every platform (default: netease)."
+msgstr "音乐平台标识，或用 'all' 搜索全部平台（默认：netease）。"
+
+#: src/novel_downloader/apps/cli/commands/music.py:1302
 msgid "Playlist path (default: <output directory>/<keyword>.m3u8)."
 msgstr "歌单路径（默认：<输出目录>/<关键词>.m3u8）。"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1324
+#: src/novel_downloader/apps/cli/commands/music.py:1353
 #, python-brace-format
 msgid ""
 "Skipped {count} track(s) without a local file path; only already "
 "downloaded tracks are written to the playlist."
 msgstr "已跳过 {count} 首没有本地路径的歌曲；歌单只包含已下载的歌曲。"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1331
+#: src/novel_downloader/apps/cli/commands/music.py:1360
 msgid ""
 "No matched track has a local file path; no playlist was written. Download"
 " the tracks first."
 msgstr "匹配到的歌曲都没有本地文件路径，未写入歌单。请先下载歌曲。"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1344
+#: src/novel_downloader/apps/cli/commands/music.py:1373
 #, python-brace-format
 msgid "Could not write playlist: {error}"
 msgstr "无法写入歌单：{error}"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1348
+#: src/novel_downloader/apps/cli/commands/music.py:1377
 #, python-brace-format
 msgid "Exported {count} track(s) to {path}"
 msgstr "已导出 {count} 首歌曲到 {path}"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1356
+#: src/novel_downloader/apps/cli/commands/music.py:1385
 msgid "Check whether music platforms can run a search."
 msgstr "检查音乐平台是否可执行搜索。"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1363
+#: src/novel_downloader/apps/cli/commands/music.py:1392
 msgid "Music platform key to check (default: every platform)."
 msgstr "要检查的音乐平台标识（默认：全部平台）。"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1369
+#: src/novel_downloader/apps/cli/commands/music.py:1398
 msgid "Keyword used for the connectivity probe (default: test)."
 msgstr "连通性探测使用的关键词（默认：test）。"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1433
+#: src/novel_downloader/apps/cli/commands/music.py:1462
 #, python-brace-format
 msgid "Checking {count} platform(s)..."
 msgstr "正在检查 {count} 个平台…"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1459
+#: src/novel_downloader/apps/cli/commands/music.py:1488
 #: src/novel_downloader/apps/cli/commands/sources.py:410
 #: src/novel_downloader/apps/cli/commands/sources.py:440
 #: src/novel_downloader/apps/cli/commands/sources.py:455
@@ -2351,24 +2352,24 @@ msgstr "正在检查 {count} 个平台…"
 msgid "ok"
 msgstr "正常"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1459
+#: src/novel_downloader/apps/cli/commands/music.py:1488
 msgid "FAIL"
 msgstr "失败"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1481
+#: src/novel_downloader/apps/cli/commands/music.py:1510
 msgid "Music platform health"
 msgstr "音乐平台健康检查"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1482
+#: src/novel_downloader/apps/cli/commands/music.py:1511
 #: src/novel_downloader/apps/cli/commands/sources.py:484
 msgid "Status"
 msgstr "状态"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1482
+#: src/novel_downloader/apps/cli/commands/music.py:1511
 msgid "Time (ms)"
 msgstr "耗时（毫秒）"
 
-#: src/novel_downloader/apps/cli/commands/music.py:1482
+#: src/novel_downloader/apps/cli/commands/music.py:1511
 msgid "Error"
 msgstr "错误"
 
