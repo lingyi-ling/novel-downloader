@@ -7389,7 +7389,14 @@ class ApiBridge:
             logger.exception("Music download crashed")
             from novel_downloader.apps.music.serialize import sanitize_reason
 
-            reason = sanitize_reason(format_error(exc))
+            # A ``RuntimeError`` raised by this bridge (expired search id,
+            # missing music extras) already carries a translated, user-facing
+            # message; prefixing the class name turned the toast into
+            # "RuntimeError: 搜索结果已失效…" while every other music reason
+            # (sanitize_reason) has no type prefix.
+            reason = sanitize_reason(
+                str(exc).strip() if isinstance(exc, RuntimeError) else format_error(exc)
+            )
             with self._lock:
                 counts["fail"] += 1
                 self._music_failed = True

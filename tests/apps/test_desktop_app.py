@@ -4072,10 +4072,12 @@ def test_bridge_music_download_reports_an_expired_search_id(
     assert bridge.music_download("all", [{"name": "x"}], None, "gone")["ok"] is True
     status = _wait_for_music_idle(bridge)
     assert status["failed"] is True
-    assert (
-        t("The search results expired — search again before downloading")
-        in (status["summary"])
-    )
+    expected = t("The search results expired — search again before downloading")
+    assert expected in (status["summary"])
+    # The summary is shown verbatim as a toast: the bridge's own translated
+    # RuntimeError must not be prefixed with the exception class name.
+    assert "RuntimeError" not in status["summary"]
+    assert status["failed_items"][0]["reason"] == expected
 
 
 def test_bridge_music_export_accepts_the_all_platform(
