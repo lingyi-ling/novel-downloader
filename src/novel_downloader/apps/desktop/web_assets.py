@@ -3718,7 +3718,7 @@ $("#btn-open-dl").onclick = async () => {
 };
 
 /* ================================================================ music */
-const music = { tracks: [], selected: new Set(), downloading: false, note: "", batch: [], searchId: "", labels: {}, statuses: [], userTouched: false, failedItems: [] };
+const music = { tracks: [], selected: new Set(), downloading: false, note: "", batch: [], searchId: "", searchPlatform: "", labels: {}, statuses: [], userTouched: false, failedItems: [] };
 let musicSearchToken = 0;
 let musicInitPromise = null;
 function initMusic() {
@@ -3825,6 +3825,10 @@ async function doMusicSearch() {
   // overwrite the newer rows.
   const token = ++musicSearchToken;
   const platform = $("#m-platform").value;
+  // The result rows and searchId belong to this platform. A later change of
+  // the picker must not relabel the existing rows: downloads/export keep
+  // using the platform the search actually ran on.
+  music.searchPlatform = platform;
   $("#m-spin").classList.add("on");
   $("#btn-m-search").disabled = true;
   $("#btn-m-dl").disabled = true;
@@ -4045,7 +4049,7 @@ $("#btn-m-dl").onclick = async () => {
     const indexes = [...music.selected].sort((a, b) => a - b);
     music.batch = indexes;
     const tracks = indexes.map(i => music.tracks[i]);
-    const r = await call("music_download", $("#m-platform").value, tracks, null, music.searchId || null);
+    const r = await call("music_download", music.searchPlatform || $("#m-platform").value, tracks, null, music.searchId || null);
     if (r && r.ok !== false) {
       started = true;
       music.downloading = true;
@@ -4118,7 +4122,7 @@ $("#btn-m-retry").onclick = async () => {
     const indexes = [...new Set(rows)].sort((a, b) => a - b);
     music.batch = indexes;
     const tracks = indexes.map(i => music.tracks[i]);
-    const r = await call("music_download", $("#m-platform").value, tracks, null, music.searchId || null);
+    const r = await call("music_download", music.searchPlatform || $("#m-platform").value, tracks, null, music.searchId || null);
     if (r && r.ok !== false) {
       started = true;
       music.downloading = true;
@@ -4159,7 +4163,7 @@ async function exportPlaylist(overwrite = false) {
   const btn = $("#btn-m-export");
   btn.disabled = true;
   try {
-    const r = await call("music_export", $("#m-platform").value, ready, "", overwrite);
+    const r = await call("music_export", music.searchPlatform || $("#m-platform").value, ready, "", overwrite);
     if (r && r.ok) {
       showExportNote(r);
       toast(t("Playlist saved to {path}").replace("{path}", r.path), "ok", 9000, () => openPath(r.path));

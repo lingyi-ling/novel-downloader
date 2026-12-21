@@ -5539,7 +5539,10 @@ def test_app_html_settings_can_clear_saved_search_filters() -> None:
 
 def test_app_html_playlist_export_confirms_overwrite() -> None:
     """The bridge is asked first; stale targets need an explicit second click."""
-    assert '"music_export", $("#m-platform").value, ready, "", overwrite' in APP_HTML
+    assert (
+        '"music_export", music.searchPlatform || $("#m-platform").value, '
+        'ready, "", overwrite' in APP_HTML
+    )
     assert "r.needs_overwrite" in APP_HTML
     assert 't("Click to overwrite")' in APP_HTML
     assert "exportPlaylist(true)" in APP_HTML
@@ -5862,8 +5865,8 @@ def test_app_html_music_search_and_download_carry_the_search_id() -> None:
     # Downloads only start once the final, cached result id has arrived.
     assert 'music.searchId = state.result_id || "";' in APP_HTML
     assert (
-        'call("music_download", $("#m-platform").value, tracks, null, '
-        "music.searchId || null)" in APP_HTML
+        'call("music_download", music.searchPlatform || $("#m-platform").value, '
+        "tracks, null, music.searchId || null)" in APP_HTML
     )
 
 
@@ -5913,8 +5916,8 @@ def test_app_html_music_download_failures_offer_reason_and_retry() -> None:
     assert "function hideMusicFailures()" in APP_HTML
     handler = _js_handler('$("#btn-m-retry").onclick')
     assert (
-        'call("music_download", $("#m-platform").value, tracks, null, '
-        "music.searchId || null)" in handler
+        'call("music_download", music.searchPlatform || $("#m-platform").value, '
+        "tracks, null, music.searchId || null)" in handler
     )
     # The poll turns the bridge's failed_items into the panel.
     assert (
@@ -5933,6 +5936,27 @@ def test_app_html_music_retry_maps_batch_indexes_back_to_rows() -> None:
     assert "const indexes = [...new Set(rows)].sort((a, b) => a - b);" in handler
     # A retry with nothing left to map must close the panel, not submit all.
     assert "if (!rows.length) { hideMusicFailures(); return; }" in handler
+
+
+def test_app_html_music_downloads_use_the_searched_platform() -> None:
+    """Changing the picker after a search must not relabel its rows.
+
+    The result rows, ``searchId`` and ``sources`` belong to the platform the
+    search ran on.  Download and export therefore pass ``music.searchPlatform``
+    (falling back to the picker only when nothing was searched yet).
+    """
+    assert 'searchPlatform: ""' in APP_HTML
+    assert "music.searchPlatform = platform;" in APP_HTML
+    searcher = _js_block("async function doMusicSearch()", "function musicSearchNote")
+    assert "music.searchPlatform = platform;" in searcher
+    download = _js_handler('$("#btn-m-dl").onclick')
+    assert 'music.searchPlatform || $("#m-platform").value' in download
+    retry = _js_handler('$("#btn-m-retry").onclick')
+    assert 'music.searchPlatform || $("#m-platform").value' in retry
+    assert (
+        'call("music_export", music.searchPlatform || $("#m-platform").value, '
+        'ready, "", overwrite)' in APP_HTML
+    )
 
 
 def test_app_html_music_search_drops_stale_batch_indexes() -> None:
