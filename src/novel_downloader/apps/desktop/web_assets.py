@@ -3719,11 +3719,25 @@ $("#btn-open-dl").onclick = async () => {
 
 /* ================================================================ music */
 const music = { tracks: [], selected: new Set(), downloading: false, note: "", batch: [], searchId: "", labels: {}, statuses: [], userTouched: false, failedItems: [] };
-let musicInited = false;
 let musicSearchToken = 0;
-async function initMusic() {
-  if (musicInited) { renderHealth(); refreshMusicAvailability(); return; }
-  musicInited = true;
+let musicInitPromise = null;
+function initMusic() {
+  // Return the in-flight promise so "Search in Music" (which awaits
+  // initMusic before searching) really waits for the platform list.  It used
+  // to return immediately on the second call and fire the search against an
+  // empty picker, producing a spurious "Unknown music platform" toast.
+  if (!musicInitPromise) {
+    musicInitPromise = initMusicOnce().catch(err => {
+      musicInitPromise = null;
+      return Promise.reject(err);
+    });
+  } else {
+    renderHealth();
+    refreshMusicAvailability();
+  }
+  return musicInitPromise;
+}
+async function initMusicOnce() {
   await refreshMusicAvailability();
   try {
     const st = await call("get_music_settings");

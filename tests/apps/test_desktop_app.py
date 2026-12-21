@@ -5828,6 +5828,25 @@ def test_app_html_music_download_guard_is_synchronous() -> None:
     assert handler.index("btn.disabled = true;") < handler.index("await call")
 
 
+def test_app_html_music_init_is_awaitable_after_first_call() -> None:
+    """``initMusic`` must return the in-flight promise on repeated calls.
+
+    "Search in Music" awaits ``initMusic()`` before querying; a plain boolean
+    guard made the second call resolve immediately, so the search ran before
+    the platform list had loaded and toasted "Unknown music platform".
+    """
+    init = _js_block("function initMusic()", "async function initMusicOnce()")
+    assert "if (!musicInitPromise)" in init
+    assert "musicInitPromise = initMusicOnce()" in init
+    assert "return musicInitPromise;" in init
+    # A failed first load must be retryable.
+    assert "musicInitPromise = null;" in init
+    # And the second call refreshes the live panels instead of silently
+    # doing nothing.
+    assert "renderHealth();" in init
+    assert "refreshMusicAvailability();" in init
+
+
 def test_app_html_music_platform_defaults_to_all() -> None:
     """The first option is the aggregate search and it is selected by default."""
     assert '<option value="all">${esc(t("All platforms"))}</option>' in APP_HTML
