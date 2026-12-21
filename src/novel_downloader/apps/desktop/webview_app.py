@@ -6902,9 +6902,14 @@ class ApiBridge:
         funcs = _music_funcs()
         if funcs is None:
             return []
+        try:
+            labels = list(funcs["available_labels"]())
+        except Exception as exc:  # noqa: BLE001 - bridge methods never raise
+            logger.exception("Could not list the music platforms")
+            return [{"key": "__error__", "label": format_error(exc), "note": ""}]
         return [
             {"key": key, "label": label, "note": funcs["platform_note"](key)}
-            for key, label in funcs["available_labels"]()
+            for key, label in labels
         ]
 
     def get_music_platform_status(self) -> dict[str, Any]:

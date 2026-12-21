@@ -6746,6 +6746,32 @@ def test_bridge_open_downloads_dir_reports_a_shell_failure(
     assert result["error"] == t("The system file manager could not open it")
 
 
+def test_bridge_music_platforms_survive_a_broken_registry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failing ``available_labels`` must not escape the pywebview bridge.
+
+    Bridge exceptions surface as a rejected JS promise (an unhandled
+    "bridge not ready"-style error in the page); returning a single error row
+    lets the page show the message in its normal note area instead.
+    """
+    import novel_downloader.apps.desktop.webview_app as wa
+
+    def broken_labels() -> list[tuple[str, str]]:
+        raise RuntimeError("registry exploded")
+
+    monkeypatch.setattr(
+        wa,
+        "_music_funcs",
+        lambda: {"available_labels": broken_labels, "platform_note": lambda _k: ""},
+    )
+
+    rows = wa.ApiBridge().get_music_platforms()
+    assert len(rows) == 1
+    assert rows[0]["key"] == "__error__"
+    assert "RuntimeError" in rows[0]["label"]
+
+
 def test_bridge_music_platforms_and_health_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
