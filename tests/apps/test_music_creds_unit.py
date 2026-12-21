@@ -139,3 +139,20 @@ def test_set_cleans_tmp_residue_when_dump_fails(
 
     assert not Path(creds._FILE + ".tmp").exists()
     assert not Path(creds._FILE).exists()
+
+
+def test_oversized_creds_file_is_ignored() -> None:
+    """A huge document is corruption, not credentials: never read it whole."""
+    target = Path(creds._FILE)
+    target.write_text(
+        json.dumps({"netease": {"pad": "x" * (creds.MAX_CREDS_BYTES + 10)}}),
+        encoding="utf-8",
+    )
+    assert creds.load() == {}
+
+
+def test_utf8_bom_in_creds_file_is_tolerated() -> None:
+    target = Path(creds._FILE)
+    payload = json.dumps({"a": {"x": 1}}).encode("utf-8")
+    target.write_bytes(bytes([0xEF, 0xBB, 0xBF]) + payload)
+    assert creds.get("a") == {"x": 1}

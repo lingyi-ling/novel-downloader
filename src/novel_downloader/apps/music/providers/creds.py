@@ -14,16 +14,28 @@ from ..paths import creds_file
 
 _FILE = str(creds_file())
 
+#: Credentials are a handful of small JSON blobs; anything larger is corruption.
+MAX_CREDS_BYTES = 256 * 1024
+
 
 def load():
-    if os.path.exists(_FILE):
-        try:
-            with open(_FILE, encoding="utf-8") as f:
-                data = json.load(f)
-            return data if isinstance(data, dict) else {}
-        except Exception:
-            return {}
-    return {}
+    """Read the credential map; any defect degrades to ``{}``.
+
+    The document is bounded like the music settings file: a huge or
+    non-object file is treated as absent instead of being loaded whole.
+    """
+    try:
+        with open(_FILE, "rb") as f:
+            raw = f.read(MAX_CREDS_BYTES + 1)
+    except OSError:
+        return {}
+    if len(raw) > MAX_CREDS_BYTES:
+        return {}
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def get(key):
